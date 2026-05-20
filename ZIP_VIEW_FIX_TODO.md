@@ -1,0 +1,1725 @@
+# zip_view Fix Todo Plan
+
+This plan is the single source of truth for fixing `gst::ranges::zip_view`.
+It incorporates the locked decisions:
+
+- **D1 `std::vector<bool>`**: fully supported (proxy iterators).
+- **D2 Classic `std::sort`**: supported via a real proxy reference type.
+- **D3 Input ranges**: fully supported (C++23 parity).
+- **D4 `explicit operator bool()`**: removed from `zip_view` for C++23 parity.
+- **D5 Iterator size budget**: tag-dispatched. Random-access + common ranges
+  keep the cheap pre-clipped end (small iterator, O(1) end). Everything else
+  uses the sentinel design with `cur_` + `end_` + `is_end_`.
+
+`include/zip_view.hpp` and `examples/` remain C++11. Tests and benchmarks
+may use C++23.
+
+## Base verification commands
+
+`[VBASE]` shorthand expands to:
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build --target ZipViewTests --parallel
+ctest --test-dir build --output-on-failure
+cmake --build build --target ZipViewExamples --parallel
+cmake --build build --target ZipViewCxx11Smoke --parallel   # after Task 2
+```
+
+Focused Catch2 tag runs used below:
+
+```bash
+./build/tests/ZipViewTests "[temporaries]"
+./build/tests/ZipViewTests "[iterator_category]"
+./build/tests/ZipViewTests "[algorithms]"
+./build/tests/ZipViewTests "[input]"
+./build/tests/ZipViewTests "[proxy]"
+./build/tests/ZipViewTests "[constraints]"
+./build/tests/ZipViewTests "[extension]"
+./build/tests/ZipViewTests "[traits]"
+```
+
+## Execution order (overview)
+
+1. Foundations and policy — Tasks 1, 2, 3.
+2. Trait infrastructure — Tasks 4, 5.
+3. Iterator core rewrite (single coherent change) — Task 6.
+4. Constraints and API surface — Tasks 7–14.
+5. Storage and special members — Tasks 15, 16, 17.
+6. Proxy reference type — Task 18.
+7. Input-range support — Task 19.
+8. Test cleanup — Tasks 20, 21, 22.
+9. README and examples — Task 23.
+10. CMake/CI hygiene — Tasks 24–31.
+11. Final regression pass — Task 32.
+
+Hard dependency ordering:
+
+- Task 5 must precede Task 6 (traits feed iterator rewrite).
+- Task 6 must precede Tasks 7–14, 18, 19 (everything else depends on the
+  iterator core).
+- Task 18 (proxy reference) must precede Task 19 (input ranges) only if
+  input ranges use the same reference type; otherwise they are independent.
+- Task 17 (`owning_view` move-only) must precede Task 20 (test updates that
+  remove copy-of-owning-zip usage).
+
+---
+
+## Task 1: Compatibility policy and upfront decisions
+
+- [ ] Priority: P0
+- [ ] Area: `README.md`, `tests/*.cpp`
+- [ ] Preconditions: none
+
+### Description
+
+Establish a single source of truth for behavioral scope so every downstream
+task references one document.
+
+### Steps
+
+1. Add a "Compatibility scope" section to `README.md` containing exactly
+   these points:
+   - Primary API follows C++23 `std::ranges::zip_view` /
+     `std::ranges::views::zip` semantics, implemented with C++11 language
+     and library facilities.
+   - `std::vector<bool>` is supported. `value_type` and `reference` for
+     a `vector<bool>` component are computed from
+     `std::iterator_traits<Iter>::value_type` and
+     `std::iterator_traits<Iter>::reference` respectively.
+   - Classic `std::sort(z.begin(), z.end(), cmp)` on random-access common
+     zips is supported through a proxy reference type implemented in
+     Task 18.
+   - Input-only ranges are supported (Task 19).
+   - The previous non-standard `explicit operator bool()` on `zip_view` is
+     removed.
+   - `size()` is only available when every component view is sized.
+   - `operator[]` is only available when every component iterator is
+     random-access.
+   - `back()` is only available when the zip is bidirectional and common.
+   - `std::list` zips KEEP `size()` because `std::list::size()` is O(1)
+     since C++11. Only `std::forward_list` (and other non-sized ranges)
+     loses `size()`.
+
+2. Scrub tests that encode now-disallowed non-standard usage. Concrete
+   replacements:
+   - Replace `zip[n]` where any component is not random-access with
+     `*std::next(zip.begin(), n)`.
+   - Remove `.back()` calls on zips containing `std::forward_list`.
+     KEEP `.back()` on `(vector, list, deque, ...)` zips: those are
+     bidirectional + common and remain valid.
+   - Remove `size()` expectations on zips containing `std::forward_list`.
+     KEEP `size()` expectations for zips containing `std::list`.
+   - Remove all references to `zip_view::operator bool()` and
+     `bool(zip)` style checks.
+
+3. Introduce Catch2 tags:
+   - `[constraints]` for SFINAE / availability tests.
+   - `[proxy]` for proxy-reference and `vector<bool>` tests.
+   - `[input]` for input-range tests.
+   - `[extension]` for any intentionally retained non-standard behavior.
+     (After this plan, the only extensions are: support for
+     classic `std::sort` via proxy reference. `operator bool()` is gone.)
+
+4. Grep after edits and ensure these patterns return ZERO matches:
+   - `zip\[` where the surrounding context mentions `std::list` or
+     `std::forward_list`.
+   - `\.size\(\)` near `forward_list` in tests.
+   - `\.back\(\)` near `forward_list` in tests.
+   - `operator bool` on `zip_view` (the operator itself is removed in
+     Task 16).
+
+### Validation
+
+- `[VBASE]`.
+- Run `[temporaries]`, `[iterator_category]`, `[algorithms]` filters.
+
+---
+
+## Task 2: C++11 smoke target
+
+- [ ] Priority: P0
+- [ ] Area: new `tests/cxx11_smoke.cpp`, `tests/CMakeLists.txt` (or new
+  `cxx11_smoke/CMakeLists.txt`)
+- [ ] Preconditions: none
+
+### Description
+
+The public header must compile and behave correctly in pure C++11.
+Currently only the example target tests this, which covers a narrow
+surface. The smoke target also detects the `static constexpr auto INDICES`
+ODR-use risk and the missing `<initializer_list>` include.
+
+### Steps
+
+1. Create `tests/cxx11_smoke.cpp` whose VERY FIRST `#include` is
+   `#include "zip_view.hpp"`. No other header may precede it. This proves
+   Task 3's self-containment fix.
+
+2. Add a CMake target `ZipViewCxx11Smoke`:
+
+   ```cmake
+   add_executable(ZipViewCxx11Smoke tests/cxx11_smoke.cpp)
+   target_include_directories(ZipViewCxx11Smoke PRIVATE
+     ${CMAKE_SOURCE_DIR}/include)
+   set_target_properties(ZipViewCxx11Smoke PROPERTIES
+     CXX_STANDARD 11
+     CXX_STANDARD_REQUIRED ON
+     CXX_EXTENSIONS OFF)
+   add_test(NAME ZipViewCxx11Smoke COMMAND ZipViewCxx11Smoke)
+   ```
+
+3. Do NOT link Catch2 into this target. Use `<cassert>` for runtime
+   checks. The point is to exercise the header in C++11 mode, not to run
+   Catch2.
+
+4. Cover these code paths, each in a separate `static void smoke_*()`
+   helper called from `main()`:
+   - lvalue zip over `std::vector<int>`.
+   - lvalue zip over `std::list<int>`.
+   - lvalue zip over `std::deque<int>` and `std::vector<int>` mixed.
+   - temporary zip: `auto z = gst::ranges::views::zip(std::vector<int>{1,2},
+     std::vector<int>{3,4});`.
+   - const-qualified zip over lvalue containers.
+   - nested zip of two zip views.
+   - iterator `++`, `*`, `==`, `!=`, range-based `for`.
+   - `front()` for vector and list zips.
+   - `back()` ONLY on bidirectional common zips (vector, list, deque). Do
+     not call `back()` on forward_list zips.
+   - `operator[]` ONLY on all-random-access zips.
+   - empty zip via `gst::ranges::views::zip()` (depends on Task 8).
+   - assigning through a tuple of references: `std::get<0>(*z.begin()) = 7;`
+     followed by assertion that the underlying container changed.
+
+5. `INDICES` ODR audit (sub-step, executed as part of this task):
+   - If the C++11 smoke build link step fails with "undefined reference"
+     to `zip_view<...>::INDICES`, do ONE of:
+     - **Preferred**: delete the `static constexpr auto INDICES` member
+       in `include/zip_view.hpp` and replace every use of `INDICES` with
+       a local `detail::make_index_sequence<sizeof...(Containers)>{}` (for
+       `zip_view` members) or
+       `detail::make_index_sequence<std::tuple_size<IterTuple>::value>{}`
+       (for `basic_iterator` members).
+     - Alternative: add an out-of-class definition
+       `template <typename... Cs> constexpr auto zip_view<Cs...>::INDICES;`.
+       This is wordier and easier to break later. Prefer deletion.
+   - Record in the commit message which option was taken.
+
+### Validation
+
+- `cmake --build build --target ZipViewCxx11Smoke --parallel`.
+- `ctest --test-dir build -R Cxx11Smoke --output-on-failure`.
+
+---
+
+## Task 3: Make the header self-contained
+
+- [ ] Priority: P0
+- [ ] Area: `include/zip_view.hpp`
+- [ ] Preconditions: Task 2 (to verify)
+
+### Description
+
+The header uses `std::initializer_list<int>` for pack expansion in
+several places (currently at lines 281, 287, 293, 457) but does not
+include `<initializer_list>`. It works only through transitive includes
+from `<algorithm>` or `<tuple>` and that is implementation-defined.
+
+### Steps
+
+1. Add `#include <initializer_list>` to the standard-includes block.
+2. After Task 18 lands, re-check whether `<functional>` is needed (only
+   if the proxy reference uses `std::reference_wrapper`). Do not add it
+   speculatively in this task.
+
+### Validation
+
+- Task 2 smoke build succeeds with `zip_view.hpp` as the first include.
+- `[VBASE]`.
+
+---
+
+## Task 4: Remove dishonest `constexpr` and unconditional `noexcept`
+
+- [ ] Priority: P0
+- [ ] Area: `include/zip_view.hpp`
+- [ ] Preconditions: none
+
+### Description
+
+The current code marks `size()` as `constexpr` (line 499) but `size()`
+calls `min_size()` which calls `std::distance` on non-random-access
+iterators — not `constexpr` in C++11. Several functions are marked
+`noexcept` even though they invoke user iterator operations that may
+throw: `iter_swap` (line 446), `operator==`/`!=` (348–355),
+`operator bool` (485), `empty()` (500).
+
+### Steps
+
+1. Remove `constexpr` from `zip_view::size()`.
+2. Remove unconditional `noexcept` from each of:
+   - friend `iter_swap(basic_iterator, basic_iterator)`.
+   - `basic_iterator::operator==`.
+   - `basic_iterator::operator!=`.
+   - `zip_view::operator bool()` (the function itself is deleted in
+     Task 16; remove the `noexcept` now anyway so intermediate states
+     are honest).
+   - `zip_view::empty()`.
+   - Any random-access relational operator on `basic_iterator` currently
+     marked `noexcept` that relies on user-supplied `operator<`.
+3. Do NOT re-add conditional `noexcept` in this task. Re-adding it is
+   deferred to Task 32 and only if free (i.e., simple traits suffice).
+
+### Validation
+
+- Add a `tests/iter.cpp` static check using a custom iterator with
+  throwing swap, asserting
+  `STATIC_REQUIRE(!noexcept(iter_swap(z.begin(), z.begin())))`.
+- `[VBASE]`.
+
+---
+
+## Task 5: C++11 detection traits and category helpers
+
+- [ ] Priority: P0
+- [ ] Area: `include/zip_view.hpp` namespace `gst::detail`,
+  new `tests/traits.cpp`
+- [ ] Preconditions: none
+
+### Description
+
+Extend, do not duplicate, the existing helpers (lines 40–93 in current
+code): `index_sequence`, `make_index_sequence`, `is_at_least_category`,
+`is_at_least_bidirectional`, `is_at_least_random_access`,
+`zip_iterator_category_impl`, `zip_iterator_category`.
+
+### Steps
+
+1. Add `void_t`:
+
+   ```cpp
+   template <typename...> struct make_void { using type = void; };
+   template <typename... Ts> using void_t = typename make_void<Ts...>::type;
+   ```
+
+2. Add boolean-pack helper for "all true":
+
+   ```cpp
+   template <bool...> struct bool_pack {};
+   template <bool... Bs>
+   struct all_true : std::is_same<bool_pack<true, Bs...>,
+                                  bool_pack<Bs..., true>> {};
+   ```
+
+3. Add detection traits using `void_t`:
+   - `has_begin_end<T>` — detects `std::begin(std::declval<T&>())` and
+     `std::end(std::declval<T&>())` are valid.
+   - `has_const_begin_end<T>` — same but with `T const&`.
+   - `has_member_size<T>` — detects `std::declval<T const&>().size()` is
+     valid.
+   - `is_c_array<T>` — true for `T[N]`.
+   - `is_view_storable<T>` — true if `T` is an lvalue reference whose
+     referent satisfies `has_begin_end`, OR `T` is an rvalue whose
+     decayed type satisfies `has_begin_end` AND is move-constructible.
+     This becomes the constraint for `views::zip` in Task 7.
+
+4. Add category-level predicates (add `is_at_least_input` and
+   `is_at_least_forward`; the file already has bidir and RA):
+   ```cpp
+   template <typename C>
+   struct is_at_least_input
+     : is_at_least_category<C, std::input_iterator_tag> {};
+   template <typename C>
+   struct is_at_least_forward
+     : is_at_least_category<C, std::forward_iterator_tag> {};
+   ```
+
+5. **Extend the category metafunction to a four-way conditional.**
+   Replace the existing `zip_iterator_category_impl<Iter, Rest...>` body
+   with one that returns:
+   - `random_access_iterator_tag` if all components are RA.
+   - else `bidirectional_iterator_tag` if all are bidir.
+   - else `forward_iterator_tag` if all are forward.
+   - else `input_iterator_tag`.
+
+   Keep the alias `zip_iterator_category<Iters...>`. Do NOT add a
+   separate `..._from_tuple` helper; Task 6 will feed the existing alias
+   with `tuple_element_t<Is, IterTuple>...`.
+
+6. Add `range_size(T const&)` overload set returning `std::size_t`:
+   - For C arrays — `extent` value.
+   - For types satisfying `has_member_size` — `t.size()`.
+   - SFINAE-disabled otherwise.
+
+7. Add `is_sized_view<View>`:
+   - true if the view's underlying container satisfies
+     `has_member_size` or `is_c_array`.
+   - false otherwise.
+   - This is what Task 13's `zip_view::size()` SFINAE will check.
+
+8. Add `is_common_range<View>` — true if `decltype(begin(v))` is the
+   same type as `decltype(end(v))`. (All current STL containers are
+   common. Custom sentinel ranges may not be.) This feeds Task 6's
+   strategy selector and Task 14's `back()` constraint.
+
+9. Add `is_swappable_iter<Iter>`:
+
+   ```cpp
+   template <typename, typename = void>
+   struct is_swappable_iter : std::false_type {};
+   template <typename I>
+   struct is_swappable_iter<I, void_t<decltype(std::iter_swap(
+       std::declval<I&>(), std::declval<I&>()))>> : std::true_type {};
+   ```
+
+   Note: `std::iter_swap` is C++11. `std::ranges::iter_swap` is C++20+;
+   do not reference it from the header.
+
+10. C++11 hygiene rules for this file:
+    - No `std::index_sequence`, `std::void_t`, `std::conjunction`,
+      `if constexpr`, `auto` return type deduction in non-trailing
+      position, generic lambdas, or variable templates.
+    - All `using` alias templates are allowed (C++11).
+    - All `static_assert(condition, "msg")` are allowed.
+
+### Validation
+
+- New `tests/traits.cpp` with `STATIC_REQUIRE`:
+  - `has_begin_end<std::vector<int>>::value` is true.
+  - `has_begin_end<int>::value` is false.
+  - `is_sized_view<ref_view<std::list<int>>>::value` is true.
+  - `is_sized_view<ref_view<std::forward_list<int>>>::value` is false.
+  - `is_at_least_input<std::input_iterator_tag>::value` is true.
+  - `is_at_least_forward<std::input_iterator_tag>::value` is false.
+- Tag tests with `[traits]`.
+- C++11 smoke target still builds.
+- `[VBASE]`.
+
+---
+
+## Task 6: Iterator core rewrite — strategy split, category, value/reference, iter_swap, iter_move, end-handling
+
+- [ ] Priority: P0
+- [ ] Area: `include/zip_view.hpp` (the `basic_iterator` block,
+  `min_size`, `begin_impl`, `end_impl`, `subscripts`)
+- [ ] Preconditions: Tasks 4, 5
+
+### Description
+
+This task replaces what were Tasks 8, 9, 10, 11, and 12 in the original
+plan. Those parts of the code are tightly coupled and must be changed
+together to avoid an inconsistent intermediate state. This is the
+highest-risk task in the plan. Take it as one commit (or one PR) and run
+all validation steps before merging.
+
+The fixes covered here:
+
+- A. End-handling no longer calls `std::distance` for non-RA ranges.
+  Tag-dispatched strategy: RA + common uses the cheap pre-clipped end
+  (current behavior, kept). Everything else uses a sentinel-style
+  iterator carrying both `cur_` and `end_` tuples plus an `is_end_` flag.
+- B. Iterator category computed from `IterTuple`, not from
+  `iter_t<Containers>...`. Input iterators now produce
+  `input_iterator_tag`.
+- C. `value_type` computed from `iterator_traits<Iter>::value_type` per
+  component (correct for proxy iterators like `vector<bool>` and for
+  const iterators). `reference` is the tuple of actual deref-expression
+  types (NOT lvalue-reduced). `pointer = void`. Note: Task 18 will
+  switch `reference` to a proxy reference type for classic `std::sort`
+  support; this task lays the structure, Task 18 swaps the type.
+- D. `iter_swap` uses unqualified `iter_swap(get<Is>(a), get<Is>(b))`
+  with `using std::iter_swap;` so ADL is found.
+- E. `iter_move` is added as a hidden friend with return type
+  `std::tuple<iter_rvalue_reference_t<I>...>` (i.e. tuple of T&&).
+
+### Steps
+
+#### 6.1 Strategy selector
+
+Add a compile-time predicate in `gst::detail`:
+
+```cpp
+template <typename... Views>
+struct zip_use_cheap_end {
+  // True iff every view's iterator is random-access AND every view is
+  // a common range. Uses traits from Task 5.
+  static constexpr bool value =
+    all_true<is_at_least_random_access<
+               typename std::iterator_traits<
+                 decltype(std::begin(std::declval<Views&>()))>::iterator_category>::value...>::value
+    && all_true<is_common_range<Views>::value...>::value;
+};
+```
+
+(C++11 caveat: `all_true` is the helper added in Task 5. The above is
+illustrative; the actual implementation may need an intermediate alias
+because nested `::iterator_category` inside a pack-expanded
+`std::iterator_traits` is fine in C++11 but takes care.)
+
+Define two iterator implementations behind one user-visible type by
+deriving from a base or by selecting a member via
+`std::conditional`. Recommended approach: a single `basic_iterator`
+template parameterized by `IterTuple` and `bool Cheap`, with two
+specializations of an internal `end_state<IterTuple, Cheap>` member.
+
+#### 6.2 Cheap path (RA + common)
+
+- Stores only `IterTuple cur_`.
+- `begin_impl(seq)` and `end_impl(seq)` keep their current shape:
+  - `begin_impl` returns the tuple of begins.
+  - `end_impl` computes the minimum length using sized-range traits
+    (Task 5) — O(1) per range, never `std::distance` — and pre-clips
+    each begin with `+=` (random-access).
+- Equality is tuple equality of `cur_`.
+- `operator-(other)` returns `std::get<0>(cur_) - std::get<0>(other.cur_)`;
+  valid because pre-clipped means components are aligned.
+- `operator<`, `<=`, `>`, `>=` use the first component, same justification.
+
+#### 6.3 Sentinel path (everything else)
+
+- Stores `IterTuple cur_`, `IterTuple end_`, `bool is_end_`.
+- `begin_impl(seq)` returns a non-end iterator with `cur_` set to the
+  begin tuple and `end_` set to the end tuple, `is_end_ = false`.
+- `end_impl(seq)` returns an end iterator. It does NOT call
+  `std::distance`. It sets `cur_` to the end tuple, `end_` to the end
+  tuple, and `is_end_ = true`. (The `cur_` value is unused for an end
+  iterator; setting it to the end tuple keeps the type non-throwing.)
+- Equality rules (spell these out in code comments so readers don't have
+  to re-derive them):
+  - Two non-end iterators compare equal iff their `cur_` tuples are
+    equal componentwise. Used inside Catch tests and inside
+    `operator-` when present.
+  - A non-end vs an end iterator compares equal iff ANY component of
+    `cur_` equals its corresponding stored `end_` entry. This is the
+    "stop at shortest range" rule from C++23.
+  - Two end iterators compare equal.
+- Increment: advance every component by 1 unconditionally. After
+  increment the iterator may have ANY component equal to its end —
+  the comparison rule above handles termination.
+- Decrement (only enabled if all components are bidirectional, see
+  Task 11): decrement every component by 1. If the iterator was
+  `is_end_ == true`, clear that flag and decrement `cur_` (which is
+  the stored end tuple). Caller is responsible for the
+  bidirectional-and-common precondition.
+- For the sentinel path, `operator-` between iterators is only enabled
+  when every component is random-access AND every range is common.
+  Implementation: `min over i of (end_i - cur_i)` for end-vs-normal;
+  not generally well-defined for two non-end iterators in this path
+  because the components are not pre-clipped. In practice the sentinel
+  path is only ever entered when at least one component is not RA or
+  not common, so `operator-` between two normal iterators is
+  SFINAE-disabled here. Document this in a comment.
+
+#### 6.4 Category
+
+- Replace `using iter_category = zip_iterator_category<iter_t<Containers>...>`
+  with
+  `using iter_category = zip_iterator_category<
+    typename std::tuple_element<Is, IterTuple>::type...>`
+  computed inside a small alias helper that unpacks `IterTuple`. The
+  existing `zip_iterator_category` from Task 5 accepts an iterator pack.
+- `iterator_category` member alias mirrors `iter_category`.
+- Const-iterator instantiation now picks up const iterator categories
+  correctly, since `IterTuple` IS `iterators_const` for the const case.
+
+#### 6.5 value_type, reference, pointer
+
+- `value_type`: tuple of `std::iterator_traits<Iter>::value_type` for
+  each component iterator drawn from `IterTuple`. This is the only
+  correct choice for proxy iterators and const iterators.
+- `reference`: tuple of actual `decltype(*it)` per component drawn from
+  `IterTuple`. Keep this as a tuple type until Task 18 introduces the
+  proxy reference. Note: for `vector<bool>::iterator`, this is
+  `std::tuple<std::vector<bool>::reference>` (the proxy bit reference).
+- `pointer`: `void`. `operator->` is NOT provided. This breaks the
+  classic-iterator promise; Task 18 restores classic `std::sort` via a
+  proxy reference type that supports assignment from rvalues.
+- `difference_type`: `std::ptrdiff_t`. (Computing
+  `std::common_type` over heterogeneous component difference types is
+  deferred; not needed for any STL container.)
+
+#### 6.6 iter_swap
+
+- Replace the implementation at line 458 (current
+  `std::swap(*get<Is>(lhs), *get<Is>(rhs))`) with:
+
+  ```cpp
+  using std::iter_swap;
+  // expand via initializer_list<int> as elsewhere in the file:
+  static_cast<void>(std::initializer_list<int>{
+    (iter_swap(std::get<Is>(lhs.cur_), std::get<Is>(rhs.cur_)), 0)...});
+  ```
+
+- Remove the unconditional `noexcept`. Do not add conditional `noexcept`
+  in this task.
+- Keep `iter_swap` as a hidden friend on `basic_iterator` so ADL finds
+  it from `zip_view`'s iterator type.
+- SFINAE-enable on `all_true<is_swappable_iter<Iter>::value...>`. This
+  makes `iter_swap` unavailable for zips whose components are not
+  swappable, instead of failing deep in a template body.
+
+#### 6.7 iter_move
+
+Add a hidden friend on `basic_iterator`:
+
+```cpp
+template <std::size_t... Is>
+static auto iter_move_impl(basic_iterator const& it,
+                           detail::index_sequence<Is...>)
+  -> std::tuple<decltype(std::move(*std::get<Is>(it.cur_)))...>
+{
+  return std::tuple<decltype(std::move(*std::get<Is>(it.cur_)))...>(
+    std::move(*std::get<Is>(it.cur_))...);
+}
+
+friend auto iter_move(basic_iterator const& it)
+  -> decltype(iter_move_impl(it, INDICES_OR_LOCAL))
+{
+  return iter_move_impl(it, INDICES_OR_LOCAL);
+}
+```
+
+Important pitfalls a simpler agent must NOT step in:
+
+- Return type is `tuple<decltype(std::move(*it))...>` = tuple of T&&. It
+  is NOT `tuple<value_type...>`. Returning by value materializes moves
+  too early and breaks move-only semantics.
+- Use unqualified `iter_move(component)` with `using std::iter_move;` if
+  C++20 `std::ranges::iter_move` is needed for components. In C++11
+  this is not available; the `std::move(*it)` fallback is correct for
+  all STL iterators and our supported custom iterators.
+- Do not mark `noexcept` unconditionally. Skip `noexcept` for this task.
+
+#### 6.8 Replace and remove old code
+
+- Delete `min_size()` from `zip_view` (line 213 in current code). Move
+  its logic into the cheap-path `end_impl` only, and re-implement it
+  using sized-range traits from Task 5 — no `std::distance`.
+- Delete the old `subscripts()` helper (line 246) — Task 12 reimplements
+  `operator[]` as `*(begin() + idx)`.
+- Update `begin()`, `end()`, const versions to return the new iterator
+  type with the right strategy.
+- Remove the misleading performance comment block (lines 172–177) and
+  replace with: "end() is O(1) for random-access common ranges. For
+  other ranges, end() returns a sentinel-style iterator that does not
+  traverse the input."
+
+### Validation
+
+- `[VBASE]` passes.
+- `[iterator_category]` tests pass, including new input-tag test (add
+  one if missing).
+- `[algorithms]` tests pass (ranges::sort, ranges::copy, etc.).
+- `[temporaries]` tests pass.
+- Add an instrumented forward range whose `iterator::operator++` bumps
+  a counter; assert that `end()` does NOT increment any of these
+  counters.
+- Add a move-only test using `std::vector<std::unique_ptr<int>>` for
+  both source and destination, exercising `std::ranges::move`. Assert
+  source pointers are null and destinations hold the moved values.
+- Add an `iter_swap` ADL test: a custom iterator type whose ADL
+  `iter_swap` bumps a counter; assert the counter increments through
+  `std::ranges::swap_ranges` on a zip.
+- Add a constness test: a custom range with random-access mutable
+  iterator and forward-only const iterator. Assert that
+  `decltype(z)::const_iterator::iterator_category` is
+  `std::forward_iterator_tag`.
+- Benchmark gate: before merging, run
+  `./build-release/benchmarks/ZipViewBenchmark` against a baseline
+  measured on the pre-Task-6 commit. Cheap path benchmarks
+  (vector+vector zips) must not regress by more than 10%. If they do,
+  inspect: most likely cause is missed `is_common_range` detection
+  forcing the sentinel path.
+
+---
+
+## Task 7: Constrain `views::zip` to range-like arguments
+
+- [ ] Priority: P0
+- [ ] Area: `include/zip_view.hpp` (the `views::zip` overload and
+  `zip_view` constructor)
+- [ ] Preconditions: Task 5 (`is_view_storable`), Task 6 (iterator core
+  stable)
+
+### Description
+
+`views::zip` currently accepts any pack and fails deep in template
+instantiation for non-ranges. C++23 constrains it to viewable ranges.
+
+### Steps
+
+1. SFINAE-enable the variadic `views::zip(Containers&&...)` overload
+   only when `all_true<detail::is_view_storable<Containers>::value...>::value`.
+2. `is_view_storable<T>` (from Task 5) already covers the
+   lvalue-vs-rvalue policy: lvalue ranges need begin/end; rvalues
+   additionally need move-constructibility of the decayed type.
+3. `zip_view`'s constructor takes the same constraint at the type-pack
+   level so that direct construction is constrained too.
+4. Do NOT use `static_assert` inside the function body — SFINAE removal
+   is correct so that `views::zip(int)` simply does not match this
+   overload and yields a clearer error message.
+
+### Validation
+
+- New tests in `tests/constraints.cpp` (or `tests/edge.cpp`):
+  - Define `template <typename, typename = void> struct can_zip
+    : std::false_type {};` and a specialization detecting valid call.
+  - `STATIC_REQUIRE(can_zip<std::vector<int>&>::value)`.
+  - `STATIC_REQUIRE(!can_zip<int>::value)`.
+  - `STATIC_REQUIRE(can_zip<std::vector<int>>::value)` (rvalue).
+- `[VBASE]`.
+- C++11 smoke target.
+
+---
+
+## Task 8: Zero-argument `views::zip()` support
+
+- [ ] Priority: P0
+- [ ] Area: `include/zip_view.hpp`
+- [ ] Preconditions: Task 6
+
+### Description
+
+C++23 `views::zip()` returns an empty view of `std::tuple<>`. The
+current implementation cannot instantiate this correctly because
+`std::min({})` in `min_size` is ill-formed and the iterator type
+templates assume at least one component.
+
+### Steps
+
+1. Add a dedicated `empty_zip_view` type in
+   `gst::ranges::detail::empty_zip` (or directly in `gst::ranges` if
+   exposing as the return type is simpler):
+   - `value_type = std::tuple<>`.
+   - `reference = std::tuple<>`.
+   - Nested `iterator` type with:
+     - `using iterator_category = std::random_access_iterator_tag;`
+     - `using value_type = std::tuple<>;`
+     - `using reference = std::tuple<>;`
+     - `using pointer = void;`
+     - `using difference_type = std::ptrdiff_t;`
+     - default constructor; copy/move ctors and assignment defaulted.
+     - `operator++` (++/post), `operator--`, `operator+=`, etc. as
+       no-ops returning `*this`.
+     - `operator*` returns `std::tuple<>{}`.
+     - `operator==`, `!=` always return `true` / `false` respectively
+       across any two iterators of this type (since the view is always
+       empty, begin == end).
+   - `begin()`, `end()`: both return `iterator{}`. Equal by construction.
+   - `size()` returns `0`.
+   - `empty()` returns `true`.
+   - NO `operator bool()` (D4 — removed for parity).
+2. Add a non-template `inline` overload `views::zip()` returning
+   `empty_zip_view`, declared BEFORE the variadic overload.
+3. Do not attempt to make `zip_view<>` itself work — the dedicated type
+   is simpler and avoids edge cases in every helper added in Tasks 5–6.
+
+### Validation
+
+- Tests in `tests/empty.cpp` (new) or `tests/edge.cpp`:
+  - `auto z = gst::ranges::views::zip();`
+  - `REQUIRE(z.empty());`
+  - `REQUIRE(z.size() == 0);`
+  - `REQUIRE(z.begin() == z.end());`
+  - When compiling C++23 tests, compare with
+    `std::ranges::views::zip()` semantically.
+- Smoke target.
+- `[VBASE]`.
+
+---
+
+## Task 9: Constrain `zip_view::size()` to all-sized component views
+
+- [ ] Priority: P0
+- [ ] Area: `include/zip_view.hpp` (the views and `zip_view`)
+- [ ] Preconditions: Task 5, Task 6
+
+### Description
+
+C++23 `zip_view::size()` exists only when all underlying ranges are
+sized. The current implementation exposes traversal-based `size()` for
+all ranges via `min_size()`.
+
+### Steps
+
+1. Add `.size()` passthrough on `detail::ref_view<C>` and
+   `detail::owning_view<C>` when the underlying container has `.size()`
+   or is a C array. Implement as a SFINAE'd overload:
+
+   ```cpp
+   template <typename U = Container>
+   auto size() const
+     -> typename std::enable_if<detail::has_member_size<U>::value,
+                                std::size_t>::type
+   { return container_->size(); }
+   ```
+
+   For arrays via `owning_view`, expose extent.
+2. SFINAE-enable `zip_view::size() const`:
+
+   ```cpp
+   template <typename V = storage_tuple,
+             typename std::enable_if<
+               detail::all_views_sized<V>::value, int>::type = 0>
+   auto size() const -> std::size_t;
+   ```
+
+   `all_views_sized` is the conjunction of `is_sized_view` over all
+   storage tuple components.
+3. Implementation of `size()`: take `min` over `range_size(get<Is>(views_))`.
+   No `std::distance`. No iterator traversal.
+4. Remove `zip_view::size()` non-const overload — `size()` is logically
+   const-only.
+5. Remove the old `min_size()` member entirely. Task 6 already inlined
+   what the cheap path needs.
+
+### Validation
+
+- Positive: `STATIC_REQUIRE(detail::has_size<zip_view<...>>::value)`
+  for vector+array, vector+vector, vector+deque, vector+list,
+  vector+C-array.
+- Negative: same predicate is `false` for any zip containing
+  `forward_list`.
+- Runtime: `gst::views::zip(v, lst).size()` returns the smaller of the
+  two lengths.
+- `[VBASE]`.
+
+---
+
+## Task 10: Reimplement `empty()` without `size()`
+
+- [ ] Priority: P0
+- [ ] Area: `include/zip_view.hpp`
+- [ ] Preconditions: Task 6, Task 9
+
+### Description
+
+`empty()` currently calls `size()`, which traverses non-sized ranges or
+becomes SFINAE-removed after Task 9. Zip emptiness is: any component is
+empty.
+
+### Steps
+
+1. Implement:
+
+   ```cpp
+   template <std::size_t... Is>
+   auto empty_impl(detail::index_sequence<Is...>) const -> bool
+   {
+     bool any_empty = false;
+     static_cast<void>(std::initializer_list<int>{
+       (any_empty = any_empty ||
+                    (std::get<Is>(views_).begin() == std::get<Is>(views_).end()),
+        0)...});
+     return any_empty;
+   }
+   auto empty() const -> bool { return empty_impl(INDICES_OR_LOCAL); }
+   ```
+
+   C++11 lacks fold expressions; the `initializer_list` pattern
+   short-circuits semantically inside the helper but evaluates all
+   members. For STL containers this is cheap. If short-circuit really
+   matters, replace with a recursive helper — not required.
+2. No `noexcept` unless trivially derivable from
+   `is_nothrow_*` traits (skip in this task).
+3. Works on const and non-const views identically.
+
+### Validation
+
+- Existing emptiness tests pass.
+- Add an instrumented forward range whose `operator++` increments a
+  counter. Construct a zip containing it. Assert `z.empty()` does NOT
+  increment the counter.
+- `[VBASE]`.
+
+---
+
+## Task 11: Constrain decrement and random-access operations
+
+- [ ] Priority: P0
+- [ ] Area: `include/zip_view.hpp` (`basic_iterator`)
+- [ ] Preconditions: Task 6
+
+### Description
+
+After Task 6 fixes category computation, iterator member functions must
+be SFINAE-enabled based on the actual `IterTuple` category, not on the
+mutable iterator category.
+
+### Steps
+
+1. Recompute `is_bidirectional` and `is_random_access` from
+   `iter_category` (which is now derived from `IterTuple`).
+2. Keep the existing `template <bool B = is_random_access, typename
+   std::enable_if<B, int>::type = 0>` pattern. Verify each
+   random-access op uses `is_random_access`, each bidirectional op
+   uses `is_bidirectional`. No changes needed beyond what Task 6 does.
+3. For the sentinel path, additionally guard
+   `operator-(basic_iterator)` with the requirement that every range
+   is common (`is_common_range`). For the cheap path, `operator-` is
+   always available when the iterator exists.
+4. Document at the top of `basic_iterator` which operations are
+   available in each strategy. Use a comment block, not enable-if
+   tags on the comment.
+
+### Validation
+
+- `STATIC_REQUIRE` that `decltype(z.begin()) operator+=` exists for
+  `zip(vector, vector)` and does NOT exist for `zip(vector, list)`.
+- `[iterator_category]` filter passes.
+- `[VBASE]`.
+
+---
+
+## Task 12: Constrain `operator[]` to all-random-access zips
+
+- [ ] Priority: P0
+- [ ] Area: `include/zip_view.hpp`, `tests/edge.cpp`
+- [ ] Preconditions: Task 6
+
+### Description
+
+C++23 exposes subscript through `view_interface` only for random-access
+ranges. The current `operator[]` uses `std::next` which is O(n) for
+non-RA components and is non-standard.
+
+### Steps
+
+1. Replace the body with `*(begin() + idx)`. The iterator's `operator+`
+   already enforces random-access via SFINAE from Task 11.
+2. SFINAE-enable both const and non-const `operator[]` on
+   `all_true<is_at_least_random_access<...>::value...>`.
+3. Update tests at the lines listed in the review (`tests/edge.cpp:79,
+   101, 136, 491, 510`, plus any others using `zip[n]` where any
+   component is `std::list` or `std::forward_list`) to use
+   `*std::next(zip.begin(), n)` instead.
+
+### Validation
+
+- Negative: `STATIC_REQUIRE(!has_subscript<zip_view<vector, list>>::value)`
+  where `has_subscript` is a SFINAE detection trait.
+- Positive: existing RA subscript tests still pass.
+- `[VBASE]`.
+
+---
+
+## Task 13: Reimplement `front()`
+
+- [ ] Priority: P0
+- [ ] Area: `include/zip_view.hpp`
+- [ ] Preconditions: Task 6
+
+### Description
+
+`front()` should be `*begin()`, available whenever the zip is non-empty
+and has begin/end. Do NOT rely on `subscripts(0, ...)`.
+
+### Steps
+
+1. Replace `front()` with `*begin()` for both const and non-const.
+2. Preserve shallow constness: const `zip_view` returning const
+   references through `ref_view` (where the underlying lvalue
+   container's constness is captured in the iterator) is unchanged;
+   `owning_view` const propagates to the underlying container.
+3. Non-empty is a precondition; do not add empty-check overhead.
+
+### Validation
+
+- Existing `front()` tests pass.
+- Add `front()` test on a `forward_list` zip (legal because forward
+  iterators can be dereferenced once at begin).
+- `[VBASE]`.
+
+---
+
+## Task 14: Constrain `back()` to bidirectional common zips
+
+- [ ] Priority: P0
+- [ ] Area: `include/zip_view.hpp`, `tests/edge.cpp`
+- [ ] Preconditions: Task 6, Task 11
+
+### Description
+
+`back()` currently uses `subscripts(size() - 1, ...)`, which underflows
+on empty zips and is O(n) for non-RA components. C++23
+`view_interface::back()` requires `bidirectional_range && common_range`.
+
+### Steps
+
+1. SFINAE-enable both `back()` overloads when:
+   - `all_true<is_at_least_bidirectional<...>::value...>` and
+   - `all_true<is_common_range<View>::value...>`.
+2. Implementation: `auto it = end(); --it; return *it;`. This works in
+   both the cheap path (pre-clipped end is decrementable) and the
+   sentinel path (decrementing an end iterator restores the last
+   element by decrementing the stored end tuple).
+3. Remove tests that call `back()` on zips containing
+   `std::forward_list`.
+4. Add a negative detection test: `STATIC_REQUIRE(!has_back<zip_view<
+   vector, forward_list>>::value)`.
+
+### Validation
+
+- Positive: `back()` works on `(vector,list,deque,...)` zips.
+- Negative: `back()` does not exist for `forward_list` zips.
+- `[VBASE]`.
+
+---
+
+## Task 15: Make `owning_view` move-only
+
+- [ ] Priority: P0
+- [ ] Area: `include/zip_view.hpp`, `tests/temp.cpp`
+- [ ] Preconditions: none (can run in parallel with iterator work)
+
+### Description
+
+C++23 `std::ranges::owning_view` is move-only. The current
+`owning_view` defines copy ctor and copy assignment (lines 133–136 and
+142), diverging from the standard. This affects `zip_view` copyability
+and `std::is_copy_constructible` results.
+
+### Steps
+
+1. Mark `owning_view` copy constructor and copy assignment as deleted:
+
+   ```cpp
+   owning_view(owning_view const&) = delete;
+   owning_view& operator=(owning_view const&) = delete;
+   ```
+
+2. Keep move constructor and move assignment defaulted (or explicit
+   with `noexcept` from container's nothrow traits — keep current
+   form).
+3. Do not change `ref_view` — it remains copyable; rebinding lvalue
+   reference semantics matches `std::ranges::ref_view`.
+
+### Validation
+
+- Static:
+  - `STATIC_REQUIRE(std::is_copy_constructible<gst::ranges::zip_view<
+      std::vector<int>&, std::vector<int>&>>::value)` (ref-backed).
+  - `STATIC_REQUIRE(!std::is_copy_constructible<gst::ranges::zip_view<
+      std::vector<int>, std::vector<int>>>::value)` (owning).
+  - `STATIC_REQUIRE(std::is_move_constructible<gst::ranges::zip_view<
+      std::vector<int>, std::vector<int>>>::value)`.
+- Grep tests for assignment of owning zips and update them to use
+  move-construction or in-place direct construction.
+- `[temporaries]` filter passes.
+
+---
+
+## Task 16: Default the `zip_view` special members and remove `operator bool()`
+
+- [ ] Priority: P0
+- [ ] Area: `include/zip_view.hpp`
+- [ ] Preconditions: Task 15
+
+### Description
+
+Manual ctors at lines 473–483 silently make `zip_view` copyable even
+when `storage_tuple` is move-only (after Task 15). The result is type
+traits that lie. Also, the non-standard `explicit operator bool()` is
+removed (D4).
+
+### Steps
+
+1. Replace all `zip_view` special members with `= default`:
+
+   ```cpp
+   zip_view(zip_view const&) = default;
+   zip_view(zip_view&&) = default;
+   ~zip_view() = default;
+   zip_view& operator=(zip_view const&) = default;
+   zip_view& operator=(zip_view&&) = default;
+   ```
+
+2. Defaulted special members will be implicitly deleted when
+   `storage_tuple` is move-only, which is the correct outcome.
+3. Delete `explicit operator bool() const` (line 485). Remove any tests
+   that call it.
+4. Drop `noexcept` annotations on the defaulted members — the compiler
+   computes them automatically.
+
+### Validation
+
+- `STATIC_REQUIRE(!std::is_copy_constructible<...>)` for an owning zip
+  over move-only container (`std::vector<std::unique_ptr<int>>`).
+- `STATIC_REQUIRE(std::is_move_constructible<...>)` for the same.
+- `[VBASE]`.
+
+---
+
+## Task 17: Lazy const-iterator instantiation
+
+- [ ] Priority: P0
+- [ ] Area: `include/zip_view.hpp`
+- [ ] Preconditions: Task 6
+
+### Description
+
+`using iterators_const = std::tuple<const_iter_t<Containers>...>` at
+class scope (line 203) forces instantiation of const begin/end for every
+`zip_view`, even when the user never calls const operations. This breaks
+mutable-only ranges.
+
+### Steps
+
+1. Move `iterators_const` out of class scope. Either:
+   - Make it a member alias inside the SFINAE'd `begin() const` and
+     `end() const` definitions, OR
+   - Replace with a `void`-yielding sentinel when
+     `has_const_begin_end<Container>::value` is false for any component.
+2. SFINAE-enable `zip_view::begin() const` and `zip_view::end() const`
+   on `all_true<has_const_begin_end<Containers>::value...>`.
+3. Same treatment for `const_iterator` typedef — make it a SFINAE'd
+   inner template alias rather than always-defined.
+
+### Validation
+
+- New `tests/const.cpp`:
+  - Define a custom range with mutable `begin()`/`end()` only.
+  - Construct `gst::ranges::views::zip(r)` and iterate. Should compile.
+- Existing const-correctness tests pass.
+- `[VBASE]`.
+
+---
+
+## Task 18: Proxy reference type for classic `std::sort` support
+
+- [ ] Priority: P0
+- [ ] Area: `include/zip_view.hpp` (new `detail::zip_reference`),
+  `tests/proxy.cpp` (new)
+- [ ] Preconditions: Task 6
+
+### Description
+
+To make `std::sort(z.begin(), z.end(), cmp)` portable across libstdc++,
+libc++, and MSVC, the iterator must return an lvalue-assignable proxy
+reference. A bare `std::tuple<T&...>` prvalue from `operator*()` works
+on libstdc++ today by accident (tuple has rvalue `operator=`), but is
+not portable.
+
+This task introduces `detail::zip_reference<Refs...>` (where `Refs...`
+are the actual component reference types, e.g. `int&`, `std::string&`,
+`std::vector<bool>::reference`).
+
+### Steps
+
+1. Define `detail::zip_reference<Refs...>` in the header:
+
+   ```cpp
+   template <typename... Refs>
+   class zip_reference {
+     std::tuple<Refs...> refs_;
+   public:
+     // implicit construction from component references
+     template <typename... Us>
+     zip_reference(Us&&... us)
+       : refs_(std::forward<Us>(us)...) {}
+
+     // copy/move ctors defaulted
+     zip_reference(zip_reference const&) = default;
+     zip_reference(zip_reference&&) = default;
+
+     // assignment writes through to the underlying refs componentwise
+     zip_reference& operator=(zip_reference const& other);  // copy-from-other-proxy
+     zip_reference& operator=(zip_reference&& other);       // move-from-other-proxy
+     zip_reference& operator=(std::tuple<typename std::remove_reference<Refs>::type...> const& v);
+     zip_reference& operator=(std::tuple<typename std::remove_reference<Refs>::type...>&& v);
+
+     // implicit conversion to value tuple (so classic algorithms can copy out)
+     operator std::tuple<typename std::iterator_traits<...>::value_type...>() const;
+
+     // tuple-like access for std::get<N>(*it)
+     template <std::size_t I>
+     friend auto get(zip_reference& r)
+       -> typename std::tuple_element<I, std::tuple<Refs...>>::type;
+     template <std::size_t I>
+     friend auto get(zip_reference const& r)
+       -> /* same but with const propagation */;
+     template <std::size_t I>
+     friend auto get(zip_reference&& r)
+       -> /* same */;
+
+     // swap so std::swap(*a, *b) works
+     friend void swap(zip_reference a, zip_reference b) noexcept(false) {
+       using std::swap;
+       // expand swap over each pair
+     }
+   };
+   ```
+
+2. Specialize `std::tuple_size` and `std::tuple_element` for
+   `detail::zip_reference<Refs...>` in namespace `std` so that
+   `std::get<N>(*it)` works through structured bindings AND through
+   classic `std::get` overloads. This is the one place we add to
+   `std::`.
+3. Change `basic_iterator::reference` (Task 6 step 6.5) from
+   `std::tuple<Refs...>` to `detail::zip_reference<Refs...>`.
+4. Change `operator*()` to return a `zip_reference` by value.
+5. Re-verify `iter_swap`: with a proper proxy reference, `using
+   std::iter_swap; iter_swap(get<Is>(...), get<Is>(...))` still works
+   the same — we swap underlying iterators, not the proxy.
+6. Re-verify `iter_move`: still returns `tuple<T&&...>`, not
+   `zip_reference&&`. Move semantics route through the underlying
+   iterators directly.
+7. **vector<bool> note**: `std::vector<bool>::reference` is a proxy
+   type (not a real lvalue). `zip_reference<std::vector<bool>::reference, int&, ...>`
+   stores it by value in the tuple, and assignment via the
+   proxy works through `vector<bool>::reference::operator=`. This is
+   the design that makes `vector<bool>` zip both readable AND
+   assignable, satisfying D1.
+
+### Validation
+
+- New `tests/proxy.cpp` tagged `[proxy]`:
+  - Construct a zip of two `std::vector<int>`s. Verify that
+    `std::sort(z.begin(), z.end(), [](auto a, auto b) {
+       return std::get<0>(a) < std::get<0>(b);
+     })` compiles and sorts both vectors together.
+  - Same with `std::stable_sort`.
+  - `std::iter_swap(z.begin(), z.begin() + 1)` compiles and swaps both
+    components.
+  - `vector<bool>` test: zip a `vector<bool>` and a `vector<int>`,
+    assign `std::get<0>(*it) = true;` and verify the underlying
+    `vector<bool>` bit changed.
+  - Structured binding: `auto [a, b] = *it;` and
+    `auto& [a, b] = *it;` work as expected.
+- `[algorithms]` filter still passes.
+- `[VBASE]`.
+
+---
+
+## Task 19: Input-range support
+
+- [ ] Priority: P0
+- [ ] Area: `include/zip_view.hpp`, `tests/input.cpp` (new)
+- [ ] Preconditions: Task 6 (sentinel design), Task 18 only if shared
+  reference type matters (it does — share it).
+
+### Description
+
+D3 requires full input-range support. After Task 6 introduced the
+sentinel iterator design, this is feasible.
+
+### Steps
+
+1. Verify Task 6's category metafunction returns
+   `std::input_iterator_tag` when any component is input-only.
+2. Verify Task 6's sentinel path does NOT pre-traverse the input
+   range. The sentinel `end_impl` calls `end()` on the underlying
+   range once and stores it. This is fine for input ranges (single
+   pass).
+3. Disable multipass-requiring operations for input zips. The existing
+   SFINAE on `operator--`, `operator+=`, `operator-`, `operator[]`,
+   relational operators (Task 11) already covers this since input is
+   neither bidir nor RA.
+4. `operator==` between two non-end input iterators: this is
+   problematic in general for input ranges (multi-pass is forbidden),
+   but C++23 `zip_view`'s iterator does provide equality. The
+   pragmatic answer: keep tuple-equality comparison; document that
+   comparing two non-end iterators of an input zip is only valid when
+   they refer to the same physical position (which is the standard
+   input-iterator contract).
+5. Add a custom input-only range type in `tests/input.cpp`:
+
+   ```cpp
+   class single_pass_range { /* exposes begin/end with iterator_category
+                                = std::input_iterator_tag */ };
+   ```
+
+6. Tests tagged `[input]`:
+   - Zip `single_pass_range{...}` and `std::vector<int>`.
+   - Range-based for, accumulate into a vector. Verify all elements
+     visited exactly once.
+   - Verify `decltype(z.begin())::iterator_category` is
+     `std::input_iterator_tag`.
+   - Verify `STATIC_REQUIRE(!has_subscript<...>::value)` and
+     `STATIC_REQUIRE(!has_decrement<...>::value)`.
+
+### Validation
+
+- `[input]` filter passes.
+- `[VBASE]`.
+
+---
+
+## Task 20: Verify all components in mutating algorithm tests
+
+- [ ] Priority: P1
+- [ ] Area: `tests/algo.cpp`
+- [ ] Preconditions: Tasks 6, 18
+
+### Description
+
+Several algorithm tests verify only the first component after a
+mutating algorithm. A bug in component-wise assignment, swap, move, or
+partitioning of other ranges could pass unnoticed.
+
+### Steps
+
+1. Add a shared helper in `tests/algo.cpp` or a new
+   `tests/test_helpers.hpp`:
+
+   ```cpp
+   template <typename Keys, typename Payloads>
+   void assert_pairs_match(Keys const& keys, Payloads const& payloads,
+                           std::function<int(int)> key_to_payload);
+   ```
+
+2. For every mutating algorithm test (`std::ranges::fill`,
+   `std::ranges::generate`, `std::ranges::partition`,
+   `std::ranges::sort`, `std::ranges::move`, `std::ranges::copy`):
+   - After the algorithm, assert that ALL components reached the
+     expected state, not just the first.
+   - For sort and partition, use distinct keys and check that
+     payloads remain associated with their original keys.
+3. Convert existing single-component checks to multi-component checks
+   in `tests/algo.cpp` lines around 656–698 and 1185–1191 (and any
+   other similar spots — grep for `assert.*\.front\(\)` style
+   single-component verifications after a mutating algorithm).
+
+### Validation
+
+- `[algorithms]` filter passes.
+- `[VBASE]`.
+
+---
+
+## Task 21: Replace comment-only "should not compile" tests with `STATIC_REQUIRE`
+
+- [ ] Priority: P1
+- [ ] Area: `tests/edge.cpp` (specifically around lines 496–499,
+  525, 550–554), or a new `tests/const.cpp`
+- [ ] Preconditions: Task 6
+
+### Description
+
+Several tests document forbidden mutations with `// Should not compile`
+comments. Comments do not prevent regressions.
+
+### Steps
+
+1. Add helper aliases at file scope:
+
+   ```cpp
+   template <typename T>
+   using ref_t = decltype(std::get<0>(*std::declval<T&>().begin()));
+   ```
+
+2. Replace each comment-only check with `STATIC_REQUIRE`:
+   - For a const underlying vector zip:
+     `STATIC_REQUIRE(!std::is_assignable<ref_t<ZipT>, int>::value)`.
+   - For a mutable underlying vector zip:
+     `STATIC_REQUIRE(std::is_assignable<ref_t<ZipT>, int>::value)`.
+   - For a const `zip_view` over lvalue mutable vector
+     (shallow-const through `ref_view`): assignment should still be
+     allowed → `STATIC_REQUIRE(std::is_assignable<...>)`.
+   - For a const `zip_view` over owned temporary vector: assignment
+     should be forbidden → `STATIC_REQUIRE(!std::is_assignable<...>)`.
+3. Keep runtime mutation checks where they add value (e.g., assert
+   the underlying container actually changed when assignment is
+   allowed).
+
+### Validation
+
+- Tests build.
+- Locally invert one `STATIC_REQUIRE` and confirm the build breaks at
+  that line, then restore it. (Sanity check; do not commit the
+  inversion.)
+- `[VBASE]`.
+
+---
+
+## Task 22: Remove `sizeof(gst_zipped) == sizeof(std_zipped)` assertions
+
+- [ ] Priority: P2
+- [ ] Area: `tests/edge.cpp` (lines around 33–36, 50–53, 73–76,
+  95–98, 130–133)
+- [ ] Preconditions: none
+
+### Description
+
+`std::ranges::zip_view`'s layout is implementation-defined. Size
+equality is not a behavioral guarantee and breaks across stdlib
+implementations and debug builds.
+
+### Steps
+
+1. Delete each `STATIC_REQUIRE(sizeof(gst_zipped) == sizeof(std_zipped))`.
+2. Do not replace with anything else if the surrounding test already
+   checks `empty()`, `size()`, and iteration parity. If it does not,
+   add such semantic checks.
+
+### Validation
+
+- `[VBASE]`.
+
+---
+
+## Task 23: Update README and examples
+
+- [ ] Priority: P1
+- [ ] Area: `README.md`, `examples/example.cpp`
+- [ ] Preconditions: Tasks 1, 6, 9, 12, 14, 15, 16, 18, 19
+
+### Description
+
+After the semantic fixes, documentation must accurately describe what
+is supported.
+
+### Steps
+
+1. Reflect each item from the Task 1 "Compatibility scope" section in
+   `README.md`.
+2. Update the iterator category section: input ranges are supported
+   (no longer "forward fallback").
+3. Update the API availability table:
+   - `size()` requires all sized.
+   - `operator[]` requires all random-access.
+   - `back()` requires bidirectional + common.
+   - `front()` requires non-empty (always available).
+4. Update the algorithms section:
+   - `std::ranges::sort`, `std::ranges::stable_sort` supported.
+   - Classic `std::sort` supported on random-access common zips, via
+     the proxy reference type (Task 18).
+5. Remove any documentation of `gst::detail::*` from user-facing
+   examples. If `make_index_sequence` or `index_sequence` appears in
+   `README.md` or `examples/example.cpp`, replace with a public helper
+   or restructure the example to avoid the internal types entirely.
+6. Keep examples C++11-compatible. No generic lambdas, no `auto`
+   parameter types (except where allowed in C++14+ which we forbid).
+
+### Validation
+
+- Build examples.
+- C++11 smoke target still builds.
+- Visually compare README claims against the test surface: every
+  README claim must have at least one corresponding test.
+
+---
+
+## Task 24: Clean up CMake options for tests, examples, and benchmarks
+
+- [ ] Priority: P2
+- [ ] Area: `CMakeLists.txt`, `tests/CMakeLists.txt`,
+  `examples/CMakeLists.txt`, `benchmarks/CMakeLists.txt`
+- [ ] Preconditions: none
+
+### Description
+
+Top-level configure always descends into `benchmarks/` and fetches
+Google Benchmark, even for test-only builds. This slows CI.
+
+### Steps
+
+1. In root `CMakeLists.txt`:
+
+   ```cmake
+   option(ZIP_VIEW_BUILD_TESTS "Build zip_view tests" ON)
+   option(ZIP_VIEW_BUILD_EXAMPLES "Build zip_view examples" ON)
+   option(ZIP_VIEW_BUILD_BENCHMARKS "Build zip_view benchmarks" OFF)
+   ```
+
+2. Guard each `add_subdirectory(...)` with its option.
+3. Update `README.md` build instructions to mention the options.
+4. Update benchmark CI workflow (Task 30) to set
+   `-DZIP_VIEW_BUILD_BENCHMARKS=ON`.
+
+### Validation
+
+- Default configure does not fetch google-benchmark.
+- `-DZIP_VIEW_BUILD_BENCHMARKS=ON` builds the benchmark target.
+
+---
+
+## Task 25: Fix duplicate Catch2 main
+
+- [ ] Priority: P2
+- [ ] Area: `tests/CMakeLists.txt`, `tests/main.cpp`
+- [ ] Preconditions: must be done together with Task 26 to avoid glob/main
+  inconsistency.
+
+### Description
+
+`tests/main.cpp` defines `CATCH_CONFIG_MAIN` while
+`tests/CMakeLists.txt` links `Catch2::Catch2WithMain` AND globs all
+`.cpp` files. This is redundant.
+
+### Steps
+
+1. Delete `tests/main.cpp`.
+2. Keep linking against `Catch2::Catch2WithMain`.
+3. After Task 26 replaces the glob, ensure the explicit source list
+   does NOT contain `main.cpp`.
+
+### Validation
+
+- `cmake --build build --target ZipViewTests --parallel`.
+- `ctest --test-dir build --output-on-failure`.
+
+---
+
+## Task 26: Replace CMake source globbing with explicit lists
+
+- [ ] Priority: P2
+- [ ] Area: `tests/CMakeLists.txt`, `examples/CMakeLists.txt`,
+  `benchmarks/CMakeLists.txt`
+- [ ] Preconditions: Task 25 (coordinate to avoid `main.cpp` re-entry)
+
+### Description
+
+`file(GLOB_RECURSE ...)` is known to miss newly added files until
+manual reconfigure.
+
+### Steps
+
+1. Replace globs with explicit source lists. For tests, after Task 25:
+
+   ```cmake
+   set(ZIP_VIEW_TEST_SOURCES
+     base.cpp algo.cpp edge.cpp iter.cpp temp.cpp
+     traits.cpp constraints.cpp proxy.cpp input.cpp const.cpp
+     empty.cpp
+   )
+   add_executable(ZipViewTests ${ZIP_VIEW_TEST_SOURCES})
+   ```
+
+   Adjust to actual filenames present after Tasks 5, 7, 17, 18, 19.
+2. Same for examples and benchmarks.
+3. If keeping a glob anywhere is unavoidable, add `CONFIGURE_DEPENDS`.
+
+### Validation
+
+- Configure and build all enabled targets.
+- Add a new test file in a follow-up and verify it is picked up only
+  after editing the explicit list (proves the glob brittleness is
+  gone).
+
+---
+
+## Task 27: Fix sanitizer link flags and add a CI sanitizer job
+
+- [ ] Priority: P2
+- [ ] Area: `CMakeLists.txt`, `.github/workflows/tests.yaml`
+- [ ] Preconditions: none
+
+### Description
+
+The current sanitizer option adds compile flags but not link flags.
+UBSan/ASan require both. The current `add_compile_options(...)` also
+leaks flags to third-party FetchContent targets (Catch2,
+google-benchmark) and can break their builds.
+
+### Steps
+
+1. Switch from global `add_compile_options(...)` to target-scoped
+   options:
+
+   ```cmake
+   if(ENABLE_SANITIZERS AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
+     target_compile_options(ZipViewTests PRIVATE
+       -fsanitize=address,undefined -fno-omit-frame-pointer)
+     target_link_options(ZipViewTests PRIVATE
+       -fsanitize=address,undefined)
+   endif()
+   ```
+
+2. Apply to examples/benchmarks only when those targets exist
+   (controlled by Task 24's options).
+3. Add a CI job to `.github/workflows/tests.yaml`:
+
+   ```yaml
+   sanitizers:
+     runs-on: ubuntu-latest
+     steps:
+       - uses: actions/checkout@v4
+       - name: Configure
+         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+              -DENABLE_SANITIZERS=ON
+              -DZIP_VIEW_BUILD_BENCHMARKS=OFF
+       - name: Build tests
+         run: cmake --build build --target ZipViewTests --parallel
+       - name: Test
+         run: ctest --test-dir build --output-on-failure
+   ```
+
+### Validation
+
+- Local sanitizer build and test pass.
+- CI job is green on the next PR.
+
+---
+
+## Task 28: Fix CodeQL workflow
+
+- [ ] Priority: P2
+- [ ] Area: `.github/workflows/codeql-analysis.yml`
+- [ ] Preconditions: Task 24
+
+### Description
+
+The workflow references undefined `matrix.os` and
+`${{ env.PROJECT_NAME }}` and builds all targets including benchmarks.
+
+### Steps
+
+1. Remove `vcvarsall: ${{ contains(matrix.os, 'windows' )}}` (the job
+   runs only Ubuntu) or hard-code to `false`.
+2. Replace `${{ env.PROJECT_NAME }}` with the actual options:
+
+   ```bash
+   cmake -S . -B ./build \
+     -G "${{ matrix.generator }}" \
+     -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+     -DZIP_VIEW_BUILD_TESTS=ON \
+     -DZIP_VIEW_BUILD_EXAMPLES=OFF \
+     -DZIP_VIEW_BUILD_BENCHMARKS=OFF
+   ```
+
+3. Build `ZipViewTests` explicitly.
+
+### Validation
+
+- Workflow syntax check.
+- CI run on PR.
+
+---
+
+## Task 29: Make auto-format workflow check-only on PRs
+
+- [ ] Priority: P2
+- [ ] Area: `.github/workflows/auto-clang-format.yml`
+- [ ] Preconditions: none
+
+### Description
+
+The workflow currently formats in-place and commits back on push and
+PR. This fails on forks, creates noisy commits, and can trigger loops.
+
+### Steps
+
+1. For pull requests, run `clang-format --dry-run --Werror` (or the
+   equivalent CMake `clang-format` target with check mode).
+2. Remove `EndBug/add-and-commit` entirely. Make the format check a
+   required status check.
+3. Keep the local CMake `clang-format` target for developer use.
+
+### Validation
+
+- PR runs no longer attempt to commit.
+- A misformatted PR fails CI with a clear diff.
+
+---
+
+## Task 30: Reduce benchmark workflow load on PRs
+
+- [ ] Priority: P2
+- [ ] Area: `.github/workflows/benchmark.yml`
+- [ ] Preconditions: Task 24
+
+### Description
+
+Benchmarks currently run a full architecture matrix with five
+repetitions on every PR. Expensive and flaky as a correctness gate.
+
+### Steps
+
+1. On PRs, build benchmarks but run a smoke pass only
+   (e.g., `--benchmark_min_time=0.05s --benchmark_repetitions=1`).
+2. Keep full benchmark repetitions for pushes to `main`, scheduled
+   runs, and `workflow_dispatch`.
+3. Use `if: github.event_name != 'pull_request'` (or equivalent) on
+   the full-run step.
+4. After Task 24, configure PR benchmark builds with
+   `-DZIP_VIEW_BUILD_BENCHMARKS=ON -DZIP_VIEW_BUILD_TESTS=OFF`.
+
+### Validation
+
+- PR workflow time decreases.
+- Manual dispatch and scheduled runs still execute the full matrix.
+
+---
+
+## Task 31: Fix signed overflow risks in benchmarks
+
+- [ ] Priority: P2
+- [ ] Area: `benchmarks/*.cpp`
+- [ ] Preconditions: none
+
+### Description
+
+Some benchmarks accumulate large sums into `int`. Signed overflow is
+UB and invalidates benchmark results.
+
+### Steps
+
+1. Grep `benchmarks/` for `int sum`, `int total`, `int result`,
+   `int acc` style accumulators in loops that iterate over many
+   elements.
+2. Change accumulators to `std::int64_t` (or `long long`).
+3. Add `#include <cstdint>` where needed.
+4. Verify `benchmark::DoNotOptimize(acc)` references the widened
+   accumulator.
+
+### Validation
+
+- Release build succeeds.
+- Smoke benchmark run produces sensible numbers (no negative sums for
+  positive inputs).
+
+---
+
+## Task 32: Final regression and cleanup pass
+
+- [ ] Priority: P0 before merging the full fix set
+- [ ] Area: entire repo
+- [ ] Preconditions: every other task
+
+### Description
+
+Final sweep before merging. Confirms no accidental regressions, no
+C++11 violations in the header, no stale documentation, and no
+benchmark regressions on the cheap path.
+
+### Steps
+
+1. Run `[VBASE]` end-to-end.
+2. Run focused filters: `[temporaries]`, `[iterator_category]`,
+   `[algorithms]`, `[input]`, `[proxy]`, `[traits]`, `[constraints]`,
+   `[extension]`.
+3. Run the C++11 smoke target: `ctest --test-dir build -R Cxx11Smoke`.
+4. Grep `include/zip_view.hpp` for forbidden C++14+ constructs:
+   - `std::index_sequence`
+   - `std::void_t`
+   - `std::conjunction`
+   - `if constexpr`
+   - `auto` parameter names in lambdas (generic lambdas)
+   - `auto` return type without trailing return on functions that
+     are part of the public API (allowed inside private impl)
+   - variable templates
+   - alias templates that depend on C++14+ library features
+5. Grep `examples/` and `README.md` for `gst::detail::`. Should be
+   zero matches.
+6. Run benchmarks: configure Release with
+   `-DZIP_VIEW_BUILD_BENCHMARKS=ON -DZIP_VIEW_BUILD_TESTS=OFF`, build
+   and run. Compare against the baseline captured before Task 6.
+   Cheap path benchmarks (all-vector zips) must not regress by more
+   than 10%. Sentinel path benchmarks (zips involving `list`,
+   `forward_list`) may regress more; investigate if they regress by
+   more than 30%.
+7. Verify the `INDICES` decision from Task 2 is consistently applied:
+   either the member is gone everywhere, or the out-of-class
+   definition is present and the smoke target links.
+8. Run `clang-format` target (if available).
+9. Spot-check README: each claim has a corresponding test.
+
+### Validation
+
+- All builds green.
+- All test filters pass.
+- Benchmark gate satisfied.
+- No grep matches for forbidden C++14+ constructs in
+  `include/zip_view.hpp` or `examples/`.
+- No grep matches for `gst::detail::` in `examples/` or `README.md`.
