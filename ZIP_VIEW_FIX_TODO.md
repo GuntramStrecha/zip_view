@@ -6,10 +6,24 @@ It incorporates the locked decisions:
 - **D1 `std::vector<bool>`**: fully supported (proxy iterators).
 - **D2 Classic `std::sort`**: supported via a real proxy reference type.
 - **D3 Input ranges**: fully supported (C++23 parity).
-- **D4 `explicit operator bool()`**: removed from `zip_view` for C++23 parity.
+- **D4 `explicit operator bool()`**: KEPT. C++23 `std::ranges::zip_view`
+  inherits `explicit operator bool()` from `std::ranges::view_interface`
+  (verified against libc++). Keeping it is true parity.
 - **D5 Iterator size budget**: tag-dispatched. Random-access + common ranges
-  keep the cheap pre-clipped end (small iterator, O(1) end). Everything else
-  uses the sentinel design with `cur_` + `end_` + `is_end_`.
+  keep the cheap pre-clipped end (small iterator, O(1) end); the minimum
+  length is computed by iterator subtraction `min(end_i - begin_i)` (O(1),
+  also covers C arrays), not by sized-range traits. Everything else uses
+  the sentinel design with `cur_` + `end_` + `is_end_`. Note: C++23
+  strictly requires random-access + sized for the clipped end; supporting
+  random-access common-but-unsized ranges here is a documented mild
+  extension.
+- **D6 `back()`**: only available on the cheap path (every component
+  random-access AND common). C++23 `zip_view` is not a `common_range` for
+  e.g. `zip(vector, list)` (verified against libc++), so `back()` does not
+  exist there. The sentinel path disables `--` on end iterators:
+  decrementing the stored per-component end tuple yields `end_i - 1` per
+  component, which is NOT the lockstep-last element for unequal-length
+  ranges.
 
 `include/zip_view.hpp` and `examples/` remain C++11. Tests and benchmarks
 may use C++23.
@@ -60,8 +74,8 @@ Hard dependency ordering:
   iterator core).
 - Task 18 (proxy reference) must precede Task 19 (input ranges) only if
   input ranges use the same reference type; otherwise they are independent.
-- Task 17 (`owning_view` move-only) must precede Task 20 (test updates that
-  remove copy-of-owning-zip usage).
+- Task 15 (`owning_view` move-only) must precede its `[temporaries]`
+  test updates (removing copy-of-owning-zip usage).
 
 ---
 
@@ -91,12 +105,15 @@ task references one document.
      zips is supported through a proxy reference type implemented in
      Task 18.
    - Input-only ranges are supported (Task 19).
-   - The previous non-standard `explicit operator bool()` on `zip_view` is
-     removed.
+   - `explicit operator bool()` on `zip_view` is KEPT (C++23 parity via
+     `std::ranges::view_interface`).
    - `size()` is only available when every component view is sized.
    - `operator[]` is only available when every component iterator is
      random-access.
-   - `back()` is only available when the zip is bidirectional and common.
+   - `back()` is only available when every component iterator is
+     random-access AND every component view is common (C++23 parity:
+     `std::ranges::zip_view` is not a `common_range` for
+     `zip(vector, list)`).
    - `std::list` zips KEEP `size()` because `std::list::size()` is O(1)
      since C++11. Only `std::forward_list` (and other non-sized ranges)
      loses `size()`.
@@ -104,30 +121,39 @@ task references one document.
 2. Scrub tests that encode now-disallowed non-standard usage. Concrete
    replacements:
    - Replace `zip[n]` where any component is not random-access with
-     `*std::next(zip.begin(), n)`.
-   - Remove `.back()` calls on zips containing `std::forward_list`.
-     KEEP `.back()` on `(vector, list, deque, ...)` zips: those are
-     bidirectional + common and remain valid.
+     `*std::next(zip.begin(), n)`. Verified sites: `tests/edge.cpp:79,
+     101, 136, 203, 228, 300-355` and `tests/temp.cpp:131-134`.
+   - Remove `.back()` calls on every zip containing a non-random-access
+     or non-common component (C++23 has no `back()` there). Sites to
+     remove or convert to all-random-access containers:
+     `tests/edge.cpp:199, 226, 406, 445`; `tests/base.cpp:212, 253`;
+     `tests/temp.cpp:97, 339`; nested-zip sites `tests/base.cpp:678, 759`
+     (verify each at execution time). KEEP `.back()` only on
+     all-random-access common zips (vector/deque/array).
    - Remove `size()` expectations on zips containing `std::forward_list`.
      KEEP `size()` expectations for zips containing `std::list`.
-   - Remove all references to `zip_view::operator bool()` and
-     `bool(zip)` style checks.
+   - KEEP all `zip_view::operator bool()` and `bool(zip)` style checks
+     (D4 reversed: the operator stays for C++23 parity).
 
 3. Introduce Catch2 tags:
    - `[constraints]` for SFINAE / availability tests.
    - `[proxy]` for proxy-reference and `vector<bool>` tests.
    - `[input]` for input-range tests.
    - `[extension]` for any intentionally retained non-standard behavior.
-     (After this plan, the only extensions are: support for
-     classic `std::sort` via proxy reference. `operator bool()` is gone.)
+     (After this plan, the extensions are: support for classic
+     `std::sort` via proxy reference; `front()`/`empty()` on input-only
+     zips (std `view_interface` requires forward / sized-or-forward);
+     the clipped O(1) `end()` for random-access common-but-unsized
+     ranges (std requires sized). `operator bool()` stays and is NOT an
+     extension.)
 
 4. Grep after edits and ensure these patterns return ZERO matches:
    - `zip\[` where the surrounding context mentions `std::list` or
      `std::forward_list`.
    - `\.size\(\)` near `forward_list` in tests.
-   - `\.back\(\)` near `forward_list` in tests.
-   - `operator bool` on `zip_view` (the operator itself is removed in
-     Task 16).
+   - `\.back\(\)` where any zipped component is `std::list` or
+     `std::forward_list` (or any other non-random-access / non-common
+     range) in tests.
 
 ### Validation
 
@@ -184,12 +210,16 @@ ODR-use risk and the missing `<initializer_list>` include.
    - nested zip of two zip views.
    - iterator `++`, `*`, `==`, `!=`, range-based `for`.
    - `front()` for vector and list zips.
-   - `back()` ONLY on bidirectional common zips (vector, list, deque). Do
-     not call `back()` on forward_list zips.
+   - `back()` ONLY on all-random-access common zips (vector, deque,
+     array). Do NOT call `back()` on list or forward_list zips (D6).
    - `operator[]` ONLY on all-random-access zips.
-   - empty zip via `gst::ranges::views::zip()` (depends on Task 8).
    - assigning through a tuple of references: `std::get<0>(*z.begin()) = 7;`
-     followed by assertion that the underlying container changed.
+     followed by assertion that the underlying container changed. (This
+     keeps working after Task 18 because `zip_reference` inherits from
+     `std::tuple`.)
+   - empty zip via `gst::ranges::views::zip()` is NOT covered here; it is
+     added to this smoke target by Task 8 (adding it now would break the
+     build until Task 8 lands).
 
 5. `INDICES` ODR audit (sub-step, executed as part of this task):
    - If the C++11 smoke build link step fails with "undefined reference"
@@ -257,17 +287,20 @@ throw: `iter_swap` (line 446), `operator==`/`!=` (348–355),
 ### Steps
 
 1. Remove `constexpr` from `zip_view::size()`.
-2. Remove unconditional `noexcept` from each of:
+2. Remove `constexpr` from `zip_view::empty()` (line 500) as well: it
+   calls `size()`, which is no longer `constexpr` after step 1, so
+   keeping `constexpr` on `empty()` is ill-formed.
+3. Remove unconditional `noexcept` from each of:
    - friend `iter_swap(basic_iterator, basic_iterator)`.
    - `basic_iterator::operator==`.
    - `basic_iterator::operator!=`.
-   - `zip_view::operator bool()` (the function itself is deleted in
-     Task 16; remove the `noexcept` now anyway so intermediate states
-     are honest).
+   - `zip_view::operator bool()` (the function itself STAYS per reversed
+     D4, but its `noexcept` is dishonest because `empty()` may throw for
+     user iterators).
    - `zip_view::empty()`.
    - Any random-access relational operator on `basic_iterator` currently
      marked `noexcept` that relies on user-supplied `operator<`.
-3. Do NOT re-add conditional `noexcept` in this task. Re-adding it is
+4. Do NOT re-add conditional `noexcept` in this task. Re-adding it is
    deferred to Task 32 and only if free (i.e., simple traits suffice).
 
 ### Validation
@@ -462,14 +495,23 @@ deriving from a base or by selecting a member via
 template parameterized by `IterTuple` and `bool Cheap`, with two
 specializations of an internal `end_state<IterTuple, Cheap>` member.
 
+The predicate must be evaluated per instantiation on the possibly-const
+view types: const `begin()`/`end()` select the strategy from
+`const Views&` iterators, mutable `begin()`/`end()` from `Views&`. A
+custom range with random-access mutable iterators but forward-only const
+iterators (see the constness validation test below) must take the cheap
+path when mutable and the sentinel path when const.
+
 #### 6.2 Cheap path (RA + common)
 
 - Stores only `IterTuple cur_`.
 - `begin_impl(seq)` and `end_impl(seq)` keep their current shape:
   - `begin_impl` returns the tuple of begins.
-  - `end_impl` computes the minimum length using sized-range traits
-    (Task 5) — O(1) per range, never `std::distance` — and pre-clips
-    each begin with `+=` (random-access).
+  - `end_impl` computes the minimum length as
+    `std::min({(end_i - begin_i)...})` using iterator subtraction —
+    O(1) per range for random-access iterators, never `std::distance`,
+    and works for C arrays and custom random-access ranges that have no
+    `.size()` member — then pre-clips each begin with `+=`.
 - Equality is tuple equality of `cur_`.
 - `operator-(other)` returns `std::get<0>(cur_) - std::get<0>(other.cur_)`;
   valid because pre-clipped means components are aligned.
@@ -497,18 +539,19 @@ specializations of an internal `end_state<IterTuple, Cheap>` member.
   increment the iterator may have ANY component equal to its end —
   the comparison rule above handles termination.
 - Decrement (only enabled if all components are bidirectional, see
-  Task 11): decrement every component by 1. If the iterator was
-  `is_end_ == true`, clear that flag and decrement `cur_` (which is
-  the stored end tuple). Caller is responsible for the
-  bidirectional-and-common precondition.
-- For the sentinel path, `operator-` between iterators is only enabled
-  when every component is random-access AND every range is common.
-  Implementation: `min over i of (end_i - cur_i)` for end-vs-normal;
-  not generally well-defined for two non-end iterators in this path
-  because the components are not pre-clipped. In practice the sentinel
-  path is only ever entered when at least one component is not RA or
-  not common, so `operator-` between two normal iterators is
-  SFINAE-disabled here. Document this in a comment.
+  Task 11): decrement every component by 1. Precondition: the iterator
+  is NOT an end iterator (`is_end_ == false`). Decrementing an end
+  iterator is forbidden in this path: the stored end tuple holds each
+  component's own end, so `--end()` would yield per-component
+  `end_i - 1`, which is NOT the lockstep-last element for unequal-length
+  ranges (e.g. `zip(vector{1,2,3}, list{'a','b'})` would give `(3,'b')`
+  instead of `(2,'b')`). `back()` therefore cannot use `--end()` here
+  and is restricted to the cheap path (Task 14, D6).
+- The sentinel path provides NO `operator-` at all. (A previous draft
+  of this plan enabled it "when every component is random-access and
+  common", but a zip with all random-access common components takes the
+  cheap path by definition, so that condition can never hold here.)
+  Document this in a comment.
 
 #### 6.4 Category
 
@@ -598,7 +641,8 @@ Important pitfalls a simpler agent must NOT step in:
 - Delete the old `subscripts()` helper (line 246) — Task 12 reimplements
   `operator[]` as `*(begin() + idx)`.
 - Update `begin()`, `end()`, const versions to return the new iterator
-  type with the right strategy.
+  type with the right strategy for their instantiation (const vs
+  mutable, see 6.1).
 - Remove the misleading performance comment block (lines 172–177) and
   replace with: "end() is O(1) for random-access common ranges. For
   other ranges, end() returns a sentinel-style iterator that does not
@@ -624,6 +668,10 @@ Important pitfalls a simpler agent must NOT step in:
   iterator and forward-only const iterator. Assert that
   `decltype(z)::const_iterator::iterator_category` is
   `std::forward_iterator_tag`.
+- Pre-step (before touching code): capture the benchmark baseline on the
+  pre-Task-6 commit: configure Release with benchmarks enabled, build,
+  run `./build-release/benchmarks/ZipViewBenchmark`, and save the
+  output. Without this, the 10% gate below is unmeasurable.
 - Benchmark gate: before merging, run
   `./build-release/benchmarks/ZipViewBenchmark` against a baseline
   measured on the pre-Task-6 commit. Cheap path benchmarks
@@ -680,8 +728,14 @@ instantiation for non-ranges. C++23 constrains it to viewable ranges.
 
 ### Description
 
-C++23 `views::zip()` returns an empty view of `std::tuple<>`. The
-current implementation cannot instantiate this correctly because
+C++23 `views::zip()` is expression-equivalent to
+`auto(std::views::empty<std::tuple<>>)` (verified against cppreference
+and libc++). The `empty_zip_view` type below is a semantic equivalent:
+always empty, `size() == 0`, `begin() == end()`. (The std return type's
+iterators are raw `std::tuple<>*` pointers; ours is a small bespoke
+iterator. The observable difference is limited to the iterator's exact
+type and is documented in the README.) The current implementation
+cannot instantiate a zero-component `zip_view` correctly because
 `std::min({})` in `min_size` is ill-formed and the iterator type
 templates assume at least one component.
 
@@ -708,11 +762,16 @@ templates assume at least one component.
    - `begin()`, `end()`: both return `iterator{}`. Equal by construction.
    - `size()` returns `0`.
    - `empty()` returns `true`.
-   - NO `operator bool()` (D4 — removed for parity).
+   - `explicit operator bool()` returning `false` (D4: kept for parity,
+     as on the main `zip_view`).
 2. Add a non-template `inline` overload `views::zip()` returning
    `empty_zip_view`, declared BEFORE the variadic overload.
 3. Do not attempt to make `zip_view<>` itself work — the dedicated type
    is simpler and avoids edge cases in every helper added in Tasks 5–6.
+4. Add the empty-zip coverage to the C++11 smoke target from Task 2:
+   `auto z = gst::ranges::views::zip();` with `assert(z.empty());`,
+   `assert(z.size() == 0);`, `assert(z.begin() == z.end());`. (Deferred
+   from Task 2 to keep the smoke target buildable between tasks.)
 
 ### Validation
 
@@ -728,11 +787,16 @@ templates assume at least one component.
 
 ---
 
-## Task 9: Constrain `zip_view::size()` to all-sized component views
+## Task 9: Constrain `zip_view::size()` to all-sized component views and reimplement `empty()` without it
 
 - [ ] Priority: P0
 - [ ] Area: `include/zip_view.hpp` (the views and `zip_view`)
 - [ ] Preconditions: Task 5, Task 6
+
+(Merged with former Task 10: `empty()` currently calls `size()`, so
+constraining `size()` without simultaneously reimplementing `empty()`
+leaves a broken intermediate build for zips containing non-sized
+ranges. Both changes land in the same commit.)
 
 ### Description
 
@@ -743,8 +807,8 @@ all ranges via `min_size()`.
 ### Steps
 
 1. Add `.size()` passthrough on `detail::ref_view<C>` and
-   `detail::owning_view<C>` when the underlying container has `.size()`
-   or is a C array. Implement as a SFINAE'd overload:
+   `detail::owning_view<C>` when the underlying container has `.size()`.
+   Implement as a SFINAE'd overload:
 
    ```cpp
    template <typename U = Container>
@@ -754,7 +818,11 @@ all ranges via `min_size()`.
    { return container_->size(); }
    ```
 
-   For arrays via `owning_view`, expose extent.
+   For C arrays, add a `ref_view<C[N]>` overload returning
+   `std::extent<C[N]>::value`. Note: arrays never reach `owning_view`
+   (`std::decay` turns them into pointers, and Task 7's
+   `is_view_storable` rejects rvalue arrays), so the array overload
+   belongs on `ref_view` only.
 2. SFINAE-enable `zip_view::size() const`:
 
    ```cpp
@@ -768,39 +836,11 @@ all ranges via `min_size()`.
    storage tuple components.
 3. Implementation of `size()`: take `min` over `range_size(get<Is>(views_))`.
    No `std::distance`. No iterator traversal.
-4. Remove `zip_view::size()` non-const overload — `size()` is logically
-   const-only.
-5. Remove the old `min_size()` member entirely. Task 6 already inlined
-   what the cheap path needs.
-
-### Validation
-
-- Positive: `STATIC_REQUIRE(detail::has_size<zip_view<...>>::value)`
-  for vector+array, vector+vector, vector+deque, vector+list,
-  vector+C-array.
-- Negative: same predicate is `false` for any zip containing
-  `forward_list`.
-- Runtime: `gst::views::zip(v, lst).size()` returns the smaller of the
-  two lengths.
-- `[VBASE]`.
-
----
-
-## Task 10: Reimplement `empty()` without `size()`
-
-- [ ] Priority: P0
-- [ ] Area: `include/zip_view.hpp`
-- [ ] Preconditions: Task 6, Task 9
-
-### Description
-
-`empty()` currently calls `size()`, which traverses non-sized ranges or
-becomes SFINAE-removed after Task 9. Zip emptiness is: any component is
-empty.
-
-### Steps
-
-1. Implement:
+4. Remove the old `min_size()` member entirely. Task 6 already inlined
+   what the cheap path needs. (Only the const `size()` overload exists
+   today, at line 499; there is no non-const overload to remove.)
+5. Reimplement `empty()` in the same commit (merged Task 10). Zip
+   emptiness is: any component is empty.
 
    ```cpp
    template <std::size_t... Is>
@@ -820,17 +860,36 @@ empty.
    short-circuits semantically inside the helper but evaluates all
    members. For STL containers this is cheap. If short-circuit really
    matters, replace with a recursive helper — not required.
-2. No `noexcept` unless trivially derivable from
+6. No `noexcept` on `empty()` unless trivially derivable from
    `is_nothrow_*` traits (skip in this task).
-3. Works on const and non-const views identically.
+7. `empty()` works on const and non-const views identically.
 
 ### Validation
 
-- Existing emptiness tests pass.
-- Add an instrumented forward range whose `operator++` increments a
-  counter. Construct a zip containing it. Assert `z.empty()` does NOT
-  increment the counter.
+- Positive: `STATIC_REQUIRE(detail::has_size<zip_view<...>>::value)`
+  for vector+array, vector+vector, vector+deque, vector+list,
+  vector+C-array.
+- Negative: same predicate is `false` for any zip containing
+  `forward_list`.
+- Runtime: `gst::views::zip(v, lst).size()` returns the smaller of the
+  two lengths.
+- `empty()`: existing emptiness tests pass.
+- `empty()`: add an instrumented forward range whose `operator++`
+  increments a counter. Construct a zip containing it. Assert
+  `z.empty()` does NOT increment the counter.
 - `[VBASE]`.
+
+---
+
+## Task 10: Reimplement `empty()` without `size()` — MERGED INTO TASK 9
+
+- [ ] Priority: P0
+- [ ] Area: `include/zip_view.hpp`
+
+This task was merged into Task 9. `empty()` calls `size()`, so
+constraining `size()` (Task 9) without reimplementing `empty()` in the
+same commit leaves a broken intermediate build for zips containing
+non-sized ranges. See Task 9 steps 5–7 and its validation section.
 
 ---
 
@@ -854,11 +913,13 @@ mutable iterator category.
    std::enable_if<B, int>::type = 0>` pattern. Verify each
    random-access op uses `is_random_access`, each bidirectional op
    uses `is_bidirectional`. No changes needed beyond what Task 6 does.
-3. For the sentinel path, additionally guard
-   `operator-(basic_iterator)` with the requirement that every range
-   is common (`is_common_range`). For the cheap path, `operator-` is
-   always available when the iterator exists.
-4. Document at the top of `basic_iterator` which operations are
+3. The sentinel path provides no `operator-` at all (see Task 6.3).
+   For the cheap path, `operator-` is always available when the
+   iterator exists.
+4. The sentinel-path `operator--` is enabled for all-bidirectional
+   components but carries the documented precondition that it is only
+   called on non-end iterators (see Task 6.3 and D6).
+5. Document at the top of `basic_iterator` which operations are
    available in each strategy. Use a comment block, not enable-if
    tags on the comment.
 
@@ -889,10 +950,11 @@ non-RA components and is non-standard.
    already enforces random-access via SFINAE from Task 11.
 2. SFINAE-enable both const and non-const `operator[]` on
    `all_true<is_at_least_random_access<...>::value...>`.
-3. Update tests at the lines listed in the review (`tests/edge.cpp:79,
-   101, 136, 491, 510`, plus any others using `zip[n]` where any
-   component is `std::list` or `std::forward_list`) to use
-   `*std::next(zip.begin(), n)` instead.
+3. Update tests using `zip[n]` where any component is not random-access
+   to use `*std::next(zip.begin(), n)` instead. Verified sites:
+   `tests/edge.cpp:79, 101, 136, 203, 228, 300-355` and
+   `tests/temp.cpp:131-134`. (`tests/edge.cpp:491, 510` are
+   vector+vector zips — random-access, keep them.)
 
 ### Validation
 
@@ -932,7 +994,7 @@ and has begin/end. Do NOT rely on `subscripts(0, ...)`.
 
 ---
 
-## Task 14: Constrain `back()` to bidirectional common zips
+## Task 14: Constrain `back()` to cheap-path (all random-access common) zips
 
 - [ ] Priority: P0
 - [ ] Area: `include/zip_view.hpp`, `tests/edge.cpp`
@@ -942,26 +1004,38 @@ and has begin/end. Do NOT rely on `subscripts(0, ...)`.
 
 `back()` currently uses `subscripts(size() - 1, ...)`, which underflows
 on empty zips and is O(n) for non-RA components. C++23
-`view_interface::back()` requires `bidirectional_range && common_range`.
+`view_interface::back()` requires `bidirectional_range && common_range`,
+and a multi-view `zip_view` is only a `common_range` when every
+component is random-access and sized (verified against libc++:
+`zip(vector, list)` is not common, so C++23 has no `back()` there).
+Restricting `back()` to the cheap path is D6.
 
 ### Steps
 
 1. SFINAE-enable both `back()` overloads when:
-   - `all_true<is_at_least_bidirectional<...>::value...>` and
+   - `all_true<is_at_least_random_access<...>::value...>` and
    - `all_true<is_common_range<View>::value...>`.
-2. Implementation: `auto it = end(); --it; return *it;`. This works in
-   both the cheap path (pre-clipped end is decrementable) and the
-   sentinel path (decrementing an end iterator restores the last
-   element by decrementing the stored end tuple).
-3. Remove tests that call `back()` on zips containing
-   `std::forward_list`.
-4. Add a negative detection test: `STATIC_REQUIRE(!has_back<zip_view<
-   vector, forward_list>>::value)`.
+   (This is exactly the cheap-path condition from Task 6.1, i.e. D6.)
+2. Implementation: `auto it = end(); --it; return *it;`. Valid in the
+   cheap path because the pre-clipped end is decrementable and yields
+   the lockstep-last element even for unequal-length ranges. The
+   sentinel path never reaches `back()` (SFINAE), and its `--` on end
+   iterators is forbidden anyway (Task 6.3).
+3. Remove tests that call `back()` on zips containing any
+   non-random-access or non-common component (see Task 1 step 2 for the
+   site list; this includes `std::forward_list` AND `std::list` zips).
+4. Add negative detection tests:
+   `STATIC_REQUIRE(!has_back<zip_view<vector, forward_list>>::value)`
+   and `STATIC_REQUIRE(!has_back<zip_view<vector, list>>::value)`
+   (the latter matches verified C++23 behavior).
 
 ### Validation
 
-- Positive: `back()` works on `(vector,list,deque,...)` zips.
-- Negative: `back()` does not exist for `forward_list` zips.
+- Positive: `back()` works on all-random-access common zips
+  (vector/deque/array) and returns the lockstep-last element for
+  unequal-length ranges.
+- Negative: `back()` does not exist for zips containing `std::list` or
+  `std::forward_list`.
 - `[VBASE]`.
 
 ---
@@ -1009,7 +1083,7 @@ and `std::is_copy_constructible` results.
 
 ---
 
-## Task 16: Default the `zip_view` special members and remove `operator bool()`
+## Task 16: Default the `zip_view` special members
 
 - [ ] Priority: P0
 - [ ] Area: `include/zip_view.hpp`
@@ -1019,8 +1093,8 @@ and `std::is_copy_constructible` results.
 
 Manual ctors at lines 473–483 silently make `zip_view` copyable even
 when `storage_tuple` is move-only (after Task 15). The result is type
-traits that lie. Also, the non-standard `explicit operator bool()` is
-removed (D4).
+traits that lie. (`explicit operator bool()` STAYS per reversed D4 —
+C++23 `view_interface` provides it.)
 
 ### Steps
 
@@ -1036,9 +1110,7 @@ removed (D4).
 
 2. Defaulted special members will be implicitly deleted when
    `storage_tuple` is move-only, which is the correct outcome.
-3. Delete `explicit operator bool() const` (line 485). Remove any tests
-   that call it.
-4. Drop `noexcept` annotations on the defaulted members — the compiler
+3. Drop `noexcept` annotations on the defaulted members — the compiler
    computes them automatically.
 
 ### Validation
@@ -1071,7 +1143,11 @@ mutable-only ranges.
    - Replace with a `void`-yielding sentinel when
      `has_const_begin_end<Container>::value` is false for any component.
 2. SFINAE-enable `zip_view::begin() const` and `zip_view::end() const`
-   on `all_true<has_const_begin_end<Containers>::value...>`.
+   per stored view type, not per container: for `ref_view<C>` the const
+   begin returns C's MUTABLE iterator (shallow constness), so the
+   requirement is `has_begin_end<C>`; for `owning_view<C>` it is
+   `has_const_begin_end<C>`. Implement as a detection trait over
+   `view_t<Container> const&` rather than `has_const_begin_end<Container>`.
 3. Same treatment for `const_iterator` typedef — make it a SFINAE'd
    inner template alias rather than always-defined.
 
@@ -1106,55 +1182,54 @@ are the actual component reference types, e.g. `int&`, `std::string&`,
 
 ### Steps
 
-1. Define `detail::zip_reference<Refs...>` in the header:
+1. Define `detail::zip_reference<Refs...>` in the header, publicly
+   inheriting from `std::tuple<Refs...>`:
 
    ```cpp
    template <typename... Refs>
-   class zip_reference {
-     std::tuple<Refs...> refs_;
+   class zip_reference : public std::tuple<Refs...> {
    public:
-     // implicit construction from component references
-     template <typename... Us>
-     zip_reference(Us&&... us)
-       : refs_(std::forward<Us>(us)...) {}
-
-     // copy/move ctors defaulted
-     zip_reference(zip_reference const&) = default;
-     zip_reference(zip_reference&&) = default;
+     using std::tuple<Refs...>::tuple;  // inherit constructors — C++11 OK
 
      // assignment writes through to the underlying refs componentwise
-     zip_reference& operator=(zip_reference const& other);  // copy-from-other-proxy
-     zip_reference& operator=(zip_reference&& other);       // move-from-other-proxy
-     zip_reference& operator=(std::tuple<typename std::remove_reference<Refs>::type...> const& v);
-     zip_reference& operator=(std::tuple<typename std::remove_reference<Refs>::type...>&& v);
-
-     // implicit conversion to value tuple (so classic algorithms can copy out)
-     operator std::tuple<typename std::iterator_traits<...>::value_type...>() const;
-
-     // tuple-like access for std::get<N>(*it)
-     template <std::size_t I>
-     friend auto get(zip_reference& r)
-       -> typename std::tuple_element<I, std::tuple<Refs...>>::type;
-     template <std::size_t I>
-     friend auto get(zip_reference const& r)
-       -> /* same but with const propagation */;
-     template <std::size_t I>
-     friend auto get(zip_reference&& r)
-       -> /* same */;
-
-     // swap so std::swap(*a, *b) works
-     friend void swap(zip_reference a, zip_reference b) noexcept(false) {
-       using std::swap;
-       // expand swap over each pair
+     // (std::tuple<Refs...>::operator= already assigns through
+     // reference elements; declaring our own hides the base's so that
+     // zip_reference-to-zip_reference assignment is unambiguous)
+     zip_reference& operator=(zip_reference const& other) {
+       std::tuple<Refs...>::operator=(other);
+       return *this;
      }
+     zip_reference& operator=(zip_reference&& other) {
+       std::tuple<Refs...>::operator=(std::move(other));
+       return *this;
+     }
+     zip_reference& operator=(
+       std::tuple<typename std::remove_reference<Refs>::type...> const& v);
+     zip_reference& operator=(
+       std::tuple<typename std::remove_reference<Refs>::type...>&& v);
+
+     // swap so std::swap(*a, *b) works: componentwise write-through
+     friend void swap(zip_reference a, zip_reference b) { /* ... */ }
    };
    ```
 
+   Why inheritance: `std::get<N>(*it)` must keep working — it appears
+   ~306 times in the existing tests and in the C++11 smoke target.
+   `std::get` is only overloaded for `std::tuple`/`std::pair`/
+   `std::array`, and adding an overload to `namespace std` for a user
+   type is undefined behavior. With public inheritance, `std::get<N>`
+   deduces through the derived-to-base conversion and works unchanged.
+   Conversion to the value tuple (needed by classic algorithms doing
+   `value_type tmp = std::move(*it)`) comes for free from
+   `std::tuple`'s converting constructor, so no user-defined conversion
+   operator is needed.
+
 2. Specialize `std::tuple_size` and `std::tuple_element` for
-   `detail::zip_reference<Refs...>` in namespace `std` so that
-   `std::get<N>(*it)` works through structured bindings AND through
-   classic `std::get` overloads. This is the one place we add to
-   `std::`.
+   `detail::zip_reference<Refs...>` in namespace `std` (legal:
+   specializing std templates for user-defined types). This enables
+   structured bindings; the `get` used by structured bindings is found
+   via ADL through the `std::tuple` base. This is the one place we add
+   to `std::`.
 3. Change `basic_iterator::reference` (Task 6 step 6.5) from
    `std::tuple<Refs...>` to `detail::zip_reference<Refs...>`.
 4. Change `operator*()` to return a `zip_reference` by value.
@@ -1378,8 +1453,12 @@ is supported.
 3. Update the API availability table:
    - `size()` requires all sized.
    - `operator[]` requires all random-access.
-   - `back()` requires bidirectional + common.
-   - `front()` requires non-empty (always available).
+   - `back()` requires all random-access + all common (C++23 parity).
+   - `front()` requires non-empty (always available; on input-only zips
+     this is a documented extension — std `view_interface::front`
+     requires forward).
+   - `explicit operator bool()` is available (C++23 parity via
+     `view_interface`).
 4. Update the algorithms section:
    - `std::ranges::sort`, `std::ranges::stable_sort` supported.
    - Classic `std::sort` supported on random-access common zips, via
@@ -1696,8 +1775,9 @@ benchmark regressions on the cheap path.
    - `std::conjunction`
    - `if constexpr`
    - `auto` parameter names in lambdas (generic lambdas)
-   - `auto` return type without trailing return on functions that
-     are part of the public API (allowed inside private impl)
+   - `auto` return type without a trailing return type ANYWHERE in the
+     header (plain `auto` return deduction is C++14; there is no
+     "private impl" exemption)
    - variable templates
    - alias templates that depend on C++14+ library features
 5. Grep `examples/` and `README.md` for `gst::detail::`. Should be
