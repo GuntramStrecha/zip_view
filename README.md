@@ -5,6 +5,26 @@
 # zip_view
 C++-11 implementation of std::ranges::zip_view and std::ranges::views::zip
 
+## Compatibility scope
+
+- The primary API follows C++23 `std::ranges::zip_view` / `std::ranges::views::zip`
+  semantics, implemented with C++11 language and library facilities.
+- `std::vector<bool>` is supported. `value_type` and `reference` for a
+  `vector<bool>` component are computed from `std::iterator_traits<Iter>::value_type`
+  and `std::iterator_traits<Iter>::reference` respectively.
+- Classic `std::sort(z.begin(), z.end(), cmp)` on random-access common zips is
+  supported through a proxy reference type.
+- Input-only ranges are supported.
+- `explicit operator bool()` on `zip_view` is kept (C++23 parity via
+  `std::ranges::view_interface`).
+- `size()` is only available when every component view is sized.
+- `operator[]` is only available when every component iterator is random-access.
+- `back()` is only available when every component iterator is random-access AND
+  every component view is common (C++23 parity: `std::ranges::zip_view` is not a
+  `common_range` for `zip(vector, list)`).
+- `std::list` zips keep `size()` because `std::list::size()` is O(1) since C++11.
+  Only `std::forward_list` (and other non-sized ranges) loses `size()`.
+
 ## Examples
 
 - Looping over multiple containers of different types:

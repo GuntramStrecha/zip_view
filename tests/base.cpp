@@ -14,6 +14,7 @@
 #include <array>
 #include <deque>
 #include <forward_list>
+#include <iterator>
 #include <list>
 #include <map>
 #include <ranges>
@@ -207,15 +208,15 @@ SCENARIO("Testing gst::ranges::zip_view member functions", "zip_view")
       REQUIRE((gst_front == std_front));
     }
 
-    THEN("The back element shall be the last elements of each container")
+    THEN("The last element shall be the last elements of each container")
     {
-      auto gst_back = gst_zipped.back();
+      auto gst_back = *std::next(gst_zipped.begin(), 2);
       REQUIRE((gst_back == std::make_tuple(3, 'c', 3.3F)));
     }
 
-    THEN("The subscript operator shall return the correct elements")
+    THEN("Iterators shall yield the correct elements")
     {
-      auto gst_elem = gst_zipped[1];
+      auto gst_elem = *std::next(gst_zipped.begin(), 1);
       REQUIRE((gst_elem == std::make_tuple(2, 'b', 2.2F)));
     }
 
@@ -248,15 +249,15 @@ SCENARIO("Testing gst::ranges::zip_view member functions", "zip_view")
       REQUIRE((gst_front == std_front));
     }
 
-    THEN("The back element shall be the last elements of each container up to the smallest size")
+    THEN("The last element shall be the lockstep-last elements up to the smallest size")
     {
-      auto gst_back = gst_zipped.back();
+      auto gst_back = *std::next(gst_zipped.begin(), 1);
       REQUIRE((gst_back == std::make_tuple(2, 'b', 2.2F)));
     }
 
-    THEN("The subscript operator shall return the correct elements")
+    THEN("Iterators shall yield the correct elements")
     {
-      auto gst_elem = gst_zipped[1];
+      auto gst_elem = *std::next(gst_zipped.begin(), 1);
       REQUIRE((gst_elem == std::make_tuple(2, 'b', 2.2F)));
     }
 
@@ -334,7 +335,7 @@ SCENARIO("Testing zip_view with many containers (stress test)", "[zip_view]")
 
       THEN("All elements are accessible")
       {
-        auto elem = gst_zipped[1];
+        auto elem = *std::next(gst_zipped.begin(), 1);
         REQUIRE(std::get<0>(elem) == 2);
         REQUIRE(std::get<5>(elem) == 17);
         REQUIRE(std::get<9>(elem) == 29);
@@ -754,9 +755,11 @@ SCENARIO("Testing nested zip_views (zip of zip_views)", "[zip_view][nested]")
           REQUIRE((std::get<1>(front) == std::make_tuple('a', 'x')));
         }
 
-        THEN("back() returns last elements")
+        THEN("The last elements are accessible through iterators")
         {
-          auto back = nested.back();
+          auto it = nested.begin();
+          std::advance(it, 2);
+          auto back = *it;
           REQUIRE((std::get<0>(back) == std::make_tuple(3, 6)));
           REQUIRE((std::get<1>(back) == std::make_tuple('c', 'z')));
         }

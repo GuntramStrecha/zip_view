@@ -81,9 +81,9 @@ Hard dependency ordering:
 
 ## Task 1: Compatibility policy and upfront decisions
 
-- [ ] Priority: P0
-- [ ] Area: `README.md`, `tests/*.cpp`
-- [ ] Preconditions: none
+- [x] Priority: P0
+- [x] Area: `README.md`, `tests/*.cpp`
+- [x] Preconditions: none
 
 ### Description
 

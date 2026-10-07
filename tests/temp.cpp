@@ -94,7 +94,7 @@ SCENARIO("zip_view supports mixing lvalues and temporaries", "[temporaries]")
     THEN("second component from owned temporary")
     {
       REQUIRE(std::get<1>(gst_zip.front()) == 'x');
-      REQUIRE(std::get<1>(gst_zip.back()) == 'y');
+      REQUIRE(std::get<1>(*std::next(gst_zip.begin())) == 'y');
     }
   }
 }
@@ -128,10 +128,12 @@ SCENARIO("zip_view with move-only temporaries", "[temporaries]")
 
     THEN("access pointed-to values")
     {
-      REQUIRE(*std::get<0>(gst_zip[0]) == 1);
-      REQUIRE(std::get<1>(gst_zip[0]) == 'a');
-      REQUIRE(*std::get<0>(gst_zip[1]) == 2);
-      REQUIRE(std::get<1>(gst_zip[1]) == 'b');
+      auto elem0 = *gst_zip.begin();
+      REQUIRE(*std::get<0>(elem0) == 1);
+      REQUIRE(std::get<1>(elem0) == 'a');
+      auto elem1 = *std::next(gst_zip.begin());
+      REQUIRE(*std::get<0>(elem1) == 2);
+      REQUIRE(std::get<1>(elem1) == 'b');
     }
   }
 }

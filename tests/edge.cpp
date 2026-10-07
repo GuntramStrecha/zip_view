@@ -11,6 +11,7 @@
 
 #include <array>
 #include <deque>
+#include <iterator>
 #include <list>
 #include <ranges>
 #include <string>
@@ -76,7 +77,7 @@ SCENARIO("Testing gst::ranges::zip_view with edge scenarios", "[edge]")
     }
     THEN("The elements should match the corresponding elements of each container")
     {
-      auto gst_elem = gst_zipped[1];
+      auto gst_elem = *std::next(gst_zipped.begin(), 1);
       REQUIRE((gst_elem == std::make_tuple(2, "b", 2.2)));
     }
   }
@@ -98,7 +99,7 @@ SCENARIO("Testing gst::ranges::zip_view with edge scenarios", "[edge]")
     }
     THEN("The elements should match the corresponding elements of each container")
     {
-      auto gst_elem = gst_zipped[1];
+      auto gst_elem = *std::next(gst_zipped.begin(), 1);
       REQUIRE(std::get<0>(gst_elem) == std::vector<int>({3, 4}));
       REQUIRE(std::get<1>(gst_elem) == std::list<char>({'c', 'd'}));
       REQUIRE(std::get<2>(gst_elem) == std::deque<float>({3.3F, 4.4F}));
@@ -133,7 +134,7 @@ SCENARIO("Testing gst::ranges::zip_view with edge scenarios", "[edge]")
     }
     THEN("The elements should match the corresponding elements of each container")
     {
-      auto gst_elem = gst_zipped[1];
+      auto gst_elem = *std::next(gst_zipped.begin(), 1);
       REQUIRE((gst_elem ==
                std::make_tuple(Custom{2, 'b', 2.2F}, Custom{4, 'd', 4.4F}, Custom{6, 'f', 6.6F})));
     }
@@ -167,7 +168,7 @@ SCENARIO("Testing gst::ranges::zip_view with edge scenarios", "[edge]")
     THEN("The size should be two") { REQUIRE(gst_zipped.size() == 2); }
     THEN("The elements should match the corresponding elements of each container")
     {
-      auto gst_elem = gst_zipped[1];
+      auto gst_elem = *std::next(gst_zipped.begin(), 1);
       REQUIRE(std::get<0>(gst_elem).value == 2);
       REQUIRE(std::get<1>(gst_elem).value == 4);
       REQUIRE(std::get<2>(gst_elem).value == 6);
@@ -194,14 +195,14 @@ SCENARIO("Testing gst::ranges::zip_view with constant containers", "[edge]")
         auto const gst_front = gst_zipped.front();
         REQUIRE((gst_front == std::make_tuple(1, 'a', 1.1F)));
       }
-      THEN("The back element should be the last elements of each container")
+      THEN("The last element should be the last elements of each container")
       {
-        auto const gst_back = gst_zipped.back();
+        auto const gst_back = *std::next(gst_zipped.begin(), 2);
         REQUIRE((gst_back == std::make_tuple(3, 'c', 3.3F)));
       }
-      THEN("The subscript operator should return the correct elements")
+      THEN("Iterators should yield the correct elements")
       {
-        auto const gst_elem = gst_zipped[1];
+        auto const gst_elem = *std::next(gst_zipped.begin(), 1);
         REQUIRE((gst_elem == std::make_tuple(2, 'b', 2.2F)));
       }
       THEN("The zip_view should be convertible to bool")
@@ -221,14 +222,14 @@ SCENARIO("Testing gst::ranges::zip_view with constant containers", "[edge]")
         auto const gst_front = gst_zipped.front();
         REQUIRE((gst_front == std::make_tuple(1, 'a', 1.1F)));
       }
-      THEN("The back element should be the last elements of each container")
+      THEN("The last element should be the last elements of each container")
       {
-        auto const gst_back = gst_zipped.back();
+        auto const gst_back = *std::next(gst_zipped.begin(), 2);
         REQUIRE((gst_back == std::make_tuple(3, 'c', 3.3F)));
       }
-      THEN("The subscript operator should return the correct elements")
+      THEN("Iterators should yield the correct elements")
       {
-        auto const gst_elem = gst_zipped[1];
+        auto const gst_elem = *std::next(gst_zipped.begin(), 1);
         REQUIRE((gst_elem == std::make_tuple(2, 'b', 2.2F)));
       }
       THEN("The zip_view should be convertible to bool")
@@ -255,14 +256,14 @@ SCENARIO("Testing gst::ranges::zip_view with constant containers", "[edge]")
         auto const gst_front = gst_zipped.front();
         REQUIRE((gst_front == std::make_tuple(1, 'a', 1.1F)));
       }
-      THEN("The back element should be the last elements of each container")
+      THEN("The last element should be the last elements of each container")
       {
-        auto const gst_back = gst_zipped.back();
+        auto const gst_back = *std::next(gst_zipped.begin(), 2);
         REQUIRE((gst_back == std::make_tuple(3, 'c', 3.3F)));
       }
-      THEN("The subscript operator should return the correct elements")
+      THEN("Iterators should yield the correct elements")
       {
-        auto const gst_elem = gst_zipped[1];
+        auto const gst_elem = *std::next(gst_zipped.begin(), 1);
         REQUIRE((gst_elem == std::make_tuple(2, 'b', 2.2F)));
       }
       THEN("The zip_view should be convertible to bool")
@@ -297,9 +298,9 @@ SCENARIO("Testing gst::ranges::zip_view with C arrays", "[edge]")
   }
 }
 
-SCENARIO("Testing subscript operator read and write", "[edge]")
+SCENARIO("Testing element read and write through zip_view iterators", "[edge]")
 {
-  GIVEN("two arrays of the same size but different element types")
+  GIVEN("two containers of the same size but different element types")
   {
     WHEN("we create a const zip_view for reading")
     {
@@ -307,11 +308,11 @@ SCENARIO("Testing subscript operator read and write", "[edge]")
       std::list<double>  v2{4.1, 5.2, 6.3};
       auto const         zip = gst::ranges::views::zip(v1, v2);
 
-      THEN("we can read the elements using the subscript operator")
+      THEN("we can read the elements through the iterators")
       {
-        REQUIRE((zip[0] == std::make_tuple(1, 4.1)));
-        REQUIRE((zip[1] == std::make_tuple(2, 5.2)));
-        REQUIRE((zip[2] == std::make_tuple(3, 6.3)));
+        REQUIRE((*std::next(zip.begin(), 0) == std::make_tuple(1, 4.1)));
+        REQUIRE((*std::next(zip.begin(), 1) == std::make_tuple(2, 5.2)));
+        REQUIRE((*std::next(zip.begin(), 2) == std::make_tuple(3, 6.3)));
       }
     }
 
@@ -321,15 +322,15 @@ SCENARIO("Testing subscript operator read and write", "[edge]")
       std::list<double>  v2{4.1, 5.2, 6.3};
       auto               zip = gst::ranges::views::zip(v1, v2);
 
-      THEN("we can write the elements using the subscript operator")
+      THEN("we can write the elements through the iterators")
       {
-        zip[0] = std::make_tuple(10, 40.1);
-        zip[1] = std::make_tuple(20, 50.2);
-        zip[2] = std::make_tuple(30, 60.3);
+        *zip.begin()                 = std::make_tuple(10, 40.1);
+        *std::next(zip.begin(), 1)   = std::make_tuple(20, 50.2);
+        *std::next(zip.begin(), 2)   = std::make_tuple(30, 60.3);
 
         REQUIRE(v1 == std::array<int, 3>{10, 20, 30});
         REQUIRE(v2 == std::list<double>{40.1, 50.2, 60.3});
-        REQUIRE((zip[1] == std::make_tuple(20, 50.2)));
+        REQUIRE((*std::next(zip.begin(), 1) == std::make_tuple(20, 50.2)));
       }
     }
 
@@ -339,15 +340,15 @@ SCENARIO("Testing subscript operator read and write", "[edge]")
       std::list<double>  v2{4.1, 5.2, 6.3};
       auto const         zip = gst::ranges::views::zip(v1, v2);
 
-      THEN("we can still write the elements using the subscript operator")
+      THEN("we can still write the elements through the iterators")
       {
-        zip[0] = std::make_tuple(10, 40.1);
-        zip[1] = std::make_tuple(20, 50.2);
-        zip[2] = std::make_tuple(30, 60.3);
+        *zip.begin()                 = std::make_tuple(10, 40.1);
+        *std::next(zip.begin(), 1)   = std::make_tuple(20, 50.2);
+        *std::next(zip.begin(), 2)   = std::make_tuple(30, 60.3);
 
         REQUIRE(v1 == std::array<int, 3>{10, 20, 30});
         REQUIRE(v2 == std::list<double>{40.1, 50.2, 60.3});
-        REQUIRE((zip[2] == std::make_tuple(30, 60.3)));
+        REQUIRE((*std::next(zip.begin(), 2) == std::make_tuple(30, 60.3)));
       }
     }
   }
@@ -370,7 +371,7 @@ SCENARIO("Testing gst::ranges::zip_view with modified containers", "[edge]")
       deq.push_back(4.4F);
 
       REQUIRE(gst_zipped.size() == 4);
-      REQUIRE((gst_zipped[3] == std::make_tuple(4, 'd', 4.4F)));
+      REQUIRE((*std::next(gst_zipped.begin(), 3) == std::make_tuple(4, 'd', 4.4F)));
     }
   }
 }
@@ -401,15 +402,15 @@ SCENARIO("Testing const and non-const access to zip_view", "[const_correctness]"
         REQUIRE((front_elem == std::make_tuple(1, 'a', 1.1F)));
       }
 
-      THEN("non-const back() works")
+      THEN("non-const last-element access works")
       {
-        auto back_elem = zipped.back();
+        auto back_elem = *std::next(zipped.begin(), 4);
         REQUIRE((back_elem == std::make_tuple(5, 'e', 5.5F)));
       }
 
-      THEN("non-const operator[] works")
+      THEN("non-const iterator access works")
       {
-        auto elem = zipped[2];
+        auto elem = *std::next(zipped.begin(), 2);
         REQUIRE((elem == std::make_tuple(3, 'c', 3.3F)));
       }
     }
@@ -440,15 +441,15 @@ SCENARIO("Testing const and non-const access to zip_view", "[const_correctness]"
         REQUIRE((front_elem == std::make_tuple(1, 'a', 1.1F)));
       }
 
-      THEN("const back() works")
+      THEN("const last-element access works")
       {
-        auto back_elem = zipped.back();
+        auto back_elem = *std::next(zipped.begin(), 4);
         REQUIRE((back_elem == std::make_tuple(5, 'e', 5.5F)));
       }
 
-      THEN("const operator[] works")
+      THEN("const iterator access works")
       {
-        auto elem = zipped[2];
+        auto elem = *std::next(zipped.begin(), 2);
         REQUIRE((elem == std::make_tuple(3, 'c', 3.3F)));
       }
 
@@ -549,7 +550,7 @@ SCENARIO("Testing const vs non-const element access through zip_view", "[const_c
 
       THEN("Dereferenced elements are const references")
       {
-        [[maybe_unused]] auto elem = zipped[1];
+        [[maybe_unused]] auto elem = *std::next(zipped.begin(), 1);
         // std::get<0>(elem) = 99;  // Should not compile
         // std::get<1>(elem) = 'z';  // Should not compile
         REQUIRE(v1[1] == 2);
