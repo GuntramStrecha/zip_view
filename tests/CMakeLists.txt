@@ -57,6 +57,9 @@ if(CODE_COVERAGE)
 endif()
 
 file(GLOB_RECURSE ALL_TEST_SOURCES "${CMAKE_SOURCE_DIR}/tests/*.cpp")
+# The C++11 smoke file has its own main() and must not be part of the
+# Catch2 test binary (its main() would shadow Catch2WithMain).
+list(REMOVE_ITEM ALL_TEST_SOURCES "${CMAKE_SOURCE_DIR}/tests/cxx11_smoke.cpp")
 
 # Add executables
 add_executable(ZipViewTests ${ALL_TEST_SOURCES})
@@ -75,3 +78,14 @@ if(CODE_COVERAGE AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(ZipViewTests PRIVATE --coverage -O0 -g)
   target_link_options(ZipViewTests PRIVATE --coverage)
 endif()
+
+# C++11 smoke target: exercises the public header in pure C++11 mode.
+# No Catch2: the file provides its own main() and uses a check() helper.
+add_executable(ZipViewCxx11Smoke cxx11_smoke.cpp)
+target_include_directories(ZipViewCxx11Smoke PRIVATE
+  ${CMAKE_SOURCE_DIR}/include)
+set_target_properties(ZipViewCxx11Smoke PROPERTIES
+  CXX_STANDARD 11
+  CXX_STANDARD_REQUIRED ON
+  CXX_EXTENSIONS OFF)
+add_test(NAME ZipViewCxx11Smoke COMMAND ZipViewCxx11Smoke)

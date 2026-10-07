@@ -164,10 +164,10 @@ task references one document.
 
 ## Task 2: C++11 smoke target
 
-- [ ] Priority: P0
-- [ ] Area: new `tests/cxx11_smoke.cpp`, `tests/CMakeLists.txt` (or new
+- [x] Priority: P0
+- [x] Area: new `tests/cxx11_smoke.cpp`, `tests/CMakeLists.txt` (or new
   `cxx11_smoke/CMakeLists.txt`)
-- [ ] Preconditions: none
+- [x] Preconditions: none
 
 ### Description
 
