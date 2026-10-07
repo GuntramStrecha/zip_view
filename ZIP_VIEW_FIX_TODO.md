@@ -244,9 +244,9 @@ ODR-use risk and the missing `<initializer_list>` include.
 
 ## Task 3: Make the header self-contained
 
-- [ ] Priority: P0
-- [ ] Area: `include/zip_view.hpp`
-- [ ] Preconditions: Task 2 (to verify)
+- [x] Priority: P0
+- [x] Area: `include/zip_view.hpp`
+- [x] Preconditions: Task 2 (to verify)
 
 ### Description
 

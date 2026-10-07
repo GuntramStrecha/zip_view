@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <initializer_list>
 #include <iterator>
 #include <tuple>
 #include <type_traits>
