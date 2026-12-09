@@ -585,3 +585,101 @@ SCENARIO("Testing iterator edge cases with arithmetic", "[iterator]")
     }
   }
 }
+
+namespace
+{
+// Minimal forward iterator whose ADL iter_swap is potentially throwing. The
+// static checks below guard the removal of unconditional noexcept from zip's
+// iterators. The current implementation swaps dereferenced elements with
+// std::swap, so the friend is not called yet. The ADL path arrives with the
+// iterator rewrite.
+struct throwing_swap_iterator
+{
+  using iterator_category = std::forward_iterator_tag;
+  using value_type        = int;
+  using difference_type   = std::ptrdiff_t;
+  using pointer           = int*;
+  using reference         = int&;
+
+  std::array<int, 3>* arr = nullptr;
+  std::size_t         idx = 0;
+
+  auto operator*() const -> int& { return (*arr)[idx]; }
+  auto operator++() -> throwing_swap_iterator&
+  {
+    ++idx;
+    return *this;
+  }
+  [[maybe_unused]] auto operator++(int) -> throwing_swap_iterator
+  {
+    auto tmp = *this;
+    ++idx;
+    return tmp;
+  }
+  auto operator==(throwing_swap_iterator const& other) const -> bool
+  { return arr == other.arr && idx == other.idx; }
+  auto operator!=(throwing_swap_iterator const& other) const -> bool { return !(*this == other); }
+
+  [[maybe_unused]] friend void iter_swap(throwing_swap_iterator a,
+                                         throwing_swap_iterator b) noexcept(false)
+  {
+    int const tmp   = (*a.arr)[a.idx];
+    (*a.arr)[a.idx] = (*b.arr)[b.idx];
+    (*b.arr)[b.idx] = tmp;
+  }
+};
+
+struct throwing_swap_range
+{
+  std::array<int, 3>* arr;
+  auto                begin() -> throwing_swap_iterator { return {arr, 0}; }
+  auto                end() -> throwing_swap_iterator { return {arr, 3}; }
+};
+} // namespace
+
+SCENARIO("zip_view operations are not unconditionally noexcept", "[iterator]")
+{
+  GIVEN("A throwing-swap zip and a random-access vector zip")
+  {
+    std::array<int, 3>  data  = {1, 2, 3};
+    throwing_swap_range range = {&data};
+    auto                z     = gst::ranges::views::zip(range);
+
+    // Bind the iterators first. begin() and end() have no noexcept, so
+    // calling them inside the operand would hide the operator's specifier.
+    auto it   = z.begin();
+    auto last = z.end();
+
+    STATIC_REQUIRE(!noexcept(iter_swap(it, it)));
+    STATIC_REQUIRE(!noexcept(z.empty()));
+    STATIC_REQUIRE(!noexcept(static_cast<bool>(z)));
+    STATIC_REQUIRE(!noexcept(it == it));
+    STATIC_REQUIRE(!noexcept(it != last));
+
+    REQUIRE(it != last);
+    REQUIRE(std::get<0>(*it) == 1);
+
+    std::vector<int> left  = {1, 2, 3};
+    std::vector<int> right = {4, 5, 6};
+    auto             rnd   = gst::ranges::views::zip(left, right);
+    auto             ra    = rnd.begin();
+    auto             re    = rnd.end();
+
+    STATIC_REQUIRE(!noexcept(ra < re));
+    STATIC_REQUIRE(!noexcept(ra > re));
+    STATIC_REQUIRE(!noexcept(ra <= re));
+    STATIC_REQUIRE(!noexcept(ra >= re));
+    REQUIRE(ra != re);
+
+    auto next = it++;
+    REQUIRE(std::get<0>(*next) == 1);
+    REQUIRE(std::get<0>(*it) == 2);
+
+    WHEN("iter_swap is invoked through the zip iterator")
+    {
+      iter_swap(next, it);
+
+      THEN("the underlying elements are swapped") { REQUIRE(data == std::array<int, 3>{2, 1, 3}); }
+    }
+  }
+}

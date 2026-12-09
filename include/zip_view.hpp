@@ -346,11 +346,11 @@ private:
       return dereference(INDICES);
     }
 
-    auto operator==(basic_iterator const& other) const noexcept -> bool
+    auto operator==(basic_iterator const& other) const -> bool
     {
       return iters_ == other.iters_;
     }
-    auto operator!=(basic_iterator const& other) const noexcept -> bool
+    auto operator!=(basic_iterator const& other) const -> bool
     {
       return !(*this == other);
     }
@@ -415,25 +415,25 @@ private:
     }
 
     template <bool B = is_random_access, typename std::enable_if<B, int>::type = 0>
-    auto operator<(basic_iterator const& other) const noexcept -> bool
+    auto operator<(basic_iterator const& other) const -> bool
     {
       return std::get<0>(iters_) < std::get<0>(other.iters_);
     }
 
     template <bool B = is_random_access, typename std::enable_if<B, int>::type = 0>
-    auto operator>(basic_iterator const& other) const noexcept -> bool
+    auto operator>(basic_iterator const& other) const -> bool
     {
       return other < *this;
     }
 
     template <bool B = is_random_access, typename std::enable_if<B, int>::type = 0>
-    auto operator<=(basic_iterator const& other) const noexcept -> bool
+    auto operator<=(basic_iterator const& other) const -> bool
     {
       return !(other < *this);
     }
 
     template <bool B = is_random_access, typename std::enable_if<B, int>::type = 0>
-    auto operator>=(basic_iterator const& other) const noexcept -> bool
+    auto operator>=(basic_iterator const& other) const -> bool
     {
       return !(*this < other);
     }
@@ -444,7 +444,7 @@ private:
       return it + n;
     }
 
-    friend auto iter_swap(basic_iterator const& lhs, basic_iterator const& rhs) noexcept -> void
+    friend auto iter_swap(basic_iterator const& lhs, basic_iterator const& rhs) -> void
     {
       iter_swap_impl(lhs, rhs, INDICES);
     }
@@ -453,7 +453,7 @@ private:
     template <std::size_t... Is>
     static auto iter_swap_impl(basic_iterator const& lhs,
                                basic_iterator const& rhs,
-                               detail::index_sequence<Is...>) noexcept -> void
+                               detail::index_sequence<Is...>) -> void
     {
       static_cast<void>(std::initializer_list<int>{
         (std::swap(*std::get<Is>(lhs.iters_), *std::get<Is>(rhs.iters_)), 0)...});
@@ -483,7 +483,7 @@ public:
   zip_view& operator=(zip_view&& other) noexcept(
     std::is_nothrow_move_assignable<storage_tuple>::value) = default;
 
-  explicit operator bool() const noexcept { return !empty(); }
+  explicit operator bool() const { return !empty(); }
   auto     operator[](typename iterator::difference_type const idx) const -> const_references
   {
     return subscripts(idx, INDICES);
@@ -497,8 +497,8 @@ public:
   auto           begin() -> iterator { return iterator(begin_impl(INDICES)); }
   auto           end() const -> const_iterator { return const_iterator(end_impl(INDICES)); }
   auto           end() -> iterator { return iterator(end_impl(INDICES)); }
-  constexpr auto size() const -> std::size_t { return min_size(INDICES); }
-  constexpr auto empty() const noexcept -> bool { return size() == 0; }
+  auto size() const -> std::size_t { return min_size(INDICES); }
+  auto empty() const -> bool { return size() == 0; }
 
   auto front() const -> const_references { return subscripts(0, INDICES); }
   auto front() -> references { return subscripts(0, INDICES); }

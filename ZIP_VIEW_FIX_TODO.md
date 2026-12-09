@@ -271,9 +271,9 @@ from `<algorithm>` or `<tuple>` and that is implementation-defined.
 
 ## Task 4: Remove dishonest `constexpr` and unconditional `noexcept`
 
-- [ ] Priority: P0
-- [ ] Area: `include/zip_view.hpp`
-- [ ] Preconditions: none
+- [x] Priority: P0
+- [x] Area: `include/zip_view.hpp`
+- [x] Preconditions: none
 
 ### Description
 
@@ -306,8 +306,11 @@ throw: `iter_swap` (line 446), `operator==`/`!=` (348–355),
 ### Validation
 
 - Add a `tests/iter.cpp` static check using a custom iterator with
-  throwing swap, asserting
-  `STATIC_REQUIRE(!noexcept(iter_swap(z.begin(), z.begin())))`.
+  throwing swap. Bind the iterators before the check, then assert
+  `STATIC_REQUIRE(!noexcept(iter_swap(a, a)))` and
+  `STATIC_REQUIRE(!noexcept(a == a))`. Do not call `begin()`/`end()` inside
+  the `noexcept` operand: those calls have no `noexcept`, so they hide the
+  tested operator's specifier.
 - `[VBASE]`.
 
 ---
