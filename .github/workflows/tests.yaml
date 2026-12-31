@@ -68,7 +68,6 @@ jobs:
     - name: Install ARM 32-bit toolchain and runtime
       if: matrix.cpp_compiler == 'arm-linux-gnueabihf-g++'
       run: |
-        sudo dpkg --add-architecture armhf
         sudo apt-get update
         sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf qemu-user libc6-armhf-cross libstdc++6-armhf-cross
 
