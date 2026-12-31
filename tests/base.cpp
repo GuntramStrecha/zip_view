@@ -969,3 +969,29 @@ SCENARIO("Testing nested zip_views (zip of zip_views)", "[zip_view][nested]")
     }
   }
 }
+
+SCENARIO("zip_view front() works with a forward_list", "[zip_view][front]")
+{
+  GIVEN("A forward_list and a vector")
+  {
+    std::forward_list<int> flst = {1, 2, 3};
+    std::vector<int>       vec  = {10, 20, 30, 40};
+
+    auto zipped = gst::ranges::views::zip(flst, vec);
+
+    THEN("mutable front returns the first element of each range")
+    {
+      auto front = zipped.front();
+      REQUIRE(std::get<0>(front) == 1);
+      REQUIRE(std::get<1>(front) == 10);
+    }
+
+    THEN("const front returns the first element of each range")
+    {
+      auto const& const_zipped = zipped;
+      auto        front        = const_zipped.front();
+      REQUIRE(std::get<0>(front) == 1);
+      REQUIRE(std::get<1>(front) == 10);
+    }
+  }
+}
