@@ -19,6 +19,17 @@
 #include <utility>
 #include <vector>
 
+namespace
+{
+template <typename T, typename = void>
+struct has_plus_equals : std::false_type
+{};
+
+template <typename T>
+struct has_plus_equals<T, std::void_t<decltype(std::declval<T&>() += 1)>> : std::true_type
+{};
+} // namespace
+
 SCENARIO("zip_view iterator category is computed from weakest underlying iterator",
          "[iterator_category]")
 {
@@ -131,6 +142,20 @@ SCENARIO("zip_view iterator category is computed from weakest underlying iterato
       }
     }
   }
+}
+
+SCENARIO("zip_view iterator += is available only for random-access components",
+         "[iterator_category]")
+{
+  using vector_iterator = decltype(gst::ranges::views::zip(std::declval<std::vector<int>&>(),
+                                                           std::declval<std::vector<int>&>())
+                                     .begin());
+  using list_iterator   = decltype(gst::ranges::views::zip(std::declval<std::vector<int>&>(),
+                                                           std::declval<std::list<double>&>())
+                                     .begin());
+
+  STATIC_REQUIRE(has_plus_equals<vector_iterator>::value);
+  STATIC_REQUIRE(!has_plus_equals<list_iterator>::value);
 }
 
 SCENARIO("zip_view random access iterator operations", "[random_access]")

@@ -1083,9 +1083,9 @@ non-sized ranges. See Task 9 steps 5–7 and its validation section.
 
 ## Task 11: Constrain decrement and random-access operations
 
-- [ ] Priority: P0
-- [ ] Area: `include/zip_view.hpp` (`basic_iterator`)
-- [ ] Preconditions: Task 6
+- [x] Priority: P0
+- [x] Area: `include/zip_view.hpp` (`basic_iterator`)
+- [x] Preconditions: Task 6
 
 ### Description
 
@@ -1117,6 +1117,37 @@ mutable iterator category.
   `zip(vector, vector)` and does NOT exist for `zip(vector, list)`.
 - `[iterator_category]` filter passes.
 - `[VBASE]`.
+
+### Completion
+
+- Validation: Debug `cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug` configure
+  and build of `ZipViewTests`, `ZipViewExamples`, and `ZipViewCxx11Smoke` clean;
+  `ctest --test-dir build --output-on-failure` 2/2 passed; C++11 smoke exits 0;
+  focused `[iterator_category]` 11 assertions in 4 test cases; full suite 761
+  assertions in 124 test cases; strict C++11 `clang++`/`g++` syntax checks on
+  `tests/cxx11_smoke.cpp` clean; strict Clang 23 `-Weverything` on
+  `tests/iter.cpp` without `-Wno-unsafe-buffer-usage` clean; changed lines
+  clang-format clean and `git diff --check` clean; QA confirmed the
+  `operator+=` detection is non-tautological and header Steps 1–5 were already
+  satisfied by Task 6.
+- Gates: laudse advisory `Minimal. Ship.`; cpp-reviewer `APPROVED` with one
+  pre-existing documentation nit; clean-code-reviewer `APPROVED` with accepted
+  Low notes; qa-engineer `APPROVED` with non-blocking notes.
+- Accepted notes (non-blocking): optional negative `STATIC_REQUIRE`s using
+  `asymmetric_range` for const-iterator `operator+=`, and for sentinel-path
+  iterator-difference `operator-` / forward-only `operator--` were not added
+  (plan validation requires only vector+list; the sentinel coverage gap is
+  pre-existing from Task 6); optional rename of `vector_iterator`/`list_iterator`
+  aliases and GIVEN/THEN wrapper around the scenario; trait placement in the
+  top anonymous namespace matches `can_zip`; pre-existing strategy-comment nit
+  where "no operator-" should say "no iterator-difference
+  `operator-(basic_iterator)`" because `operator-(difference_type)` remains
+  enabled via `is_random_access` on the sentinel path; full-file clang-format
+  reports untouched pre-existing lines so only changed lines were formatted.
+- Advisory: laudse reported net `-0 lines possible`; the `has_plus_equals`
+  detection trait is the minimum C++11 probe and matches the existing
+  `void_t` pattern. The pre-existing strategy-comment wording nit is recorded
+  for future documentation cleanup.
 
 ---
 
