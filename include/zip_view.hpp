@@ -402,6 +402,22 @@ using zip_iter_move_type = typename zip_iter_move_type_impl<
   typename make_index_sequence<std::tuple_size<IterTuple>::value>::type>::type;
 
 template <typename IterTuple, typename Seq>
+struct all_random_access_iters_impl;
+
+template <typename IterTuple, std::size_t... Is>
+struct all_random_access_iters_impl<IterTuple, index_sequence<Is...>>
+  : all_true<is_at_least_random_access<typename std::iterator_traits<
+      typename std::tuple_element<Is, IterTuple>::type>::iterator_category>::value...>
+{};
+
+template <typename IterTuple>
+struct all_random_access_iters
+  : all_random_access_iters_impl<
+      IterTuple,
+      typename make_index_sequence<std::tuple_size<IterTuple>::value>::type>
+{};
+
+template <typename IterTuple, typename Seq>
 struct all_swappable_iters_impl;
 
 template <typename IterTuple, std::size_t... Is>
@@ -882,14 +898,14 @@ public:
     std::is_nothrow_move_assignable<storage_tuple>::value) = default;
 
   explicit operator bool() const { return !empty(); }
-  auto     operator[](typename iterator::difference_type const idx) const -> const_references
-  {
-    return *std::next(begin(), idx);
-  }
+  template <typename V = iterators_const,
+            typename std::enable_if<detail::all_random_access_iters<V>::value, int>::type = 0>
+  auto operator[](typename iterator::difference_type const idx) const -> const_references
+  { return *(begin() + idx); }
+  template <typename V = iterators_mut,
+            typename std::enable_if<detail::all_random_access_iters<V>::value, int>::type = 0>
   auto operator[](typename iterator::difference_type const idx) -> references
-  {
-    return *std::next(begin(), idx);
-  }
+  { return *(begin() + idx); }
 
   auto begin() const -> const_iterator { return begin_impl(INDICES, const_cheap_tag{}); }
   auto begin() -> iterator { return begin_impl(INDICES, mutable_cheap_tag{}); }

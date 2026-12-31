@@ -1153,9 +1153,9 @@ mutable iterator category.
 
 ## Task 12: Constrain `operator[]` to all-random-access zips
 
-- [ ] Priority: P0
-- [ ] Area: `include/zip_view.hpp`, `tests/edge.cpp`
-- [ ] Preconditions: Task 6
+- [x] Priority: P0
+- [x] Area: `include/zip_view.hpp`, `tests/edge.cpp`
+- [x] Preconditions: Task 6
 
 ### Description
 
@@ -1181,6 +1181,33 @@ non-RA components and is non-standard.
   where `has_subscript` is a SFINAE detection trait.
 - Positive: existing RA subscript tests still pass.
 - `[VBASE]`.
+
+### Completion
+
+- Validation: Debug configure/build of `ZipViewTests`, `ZipViewExamples`, and
+  `ZipViewCxx11Smoke` clean; `ctest` 2/2; C++11 smoke exits 0; focused
+  `[subscript]` 4 assertions/1 case and `[edge]` 83 assertions/9 cases; full
+  suite 765 assertions/125 cases; changed lines clang-format clean and
+  `git diff --check` clean; strict Clang 23 `-Weverything` on `tests/edge.cpp`
+  clean with project suppressions plus the existing lifetime-safety
+  suppressions (untouched header lines trigger new lifetime warnings without
+  them); strict C++11 clang++/g++ on `tests/cxx11_smoke.cpp` clean; QA probes
+  verified mutable/const SFINAE, clean negative SFINAE error, owning/ref
+  asymmetric behavior, and no remaining non-RA zip subscript sites.
+- Gates: laudse advisory `Minimal. Ship.`; cpp-reviewer APPROVED (minor/nit
+  notes); clean-code-reviewer APPROVED (Low notes); qa-engineer APPROVED
+  (non-blocking notes).
+- Accepted notes (non-blocking): optional in-tree test for asymmetric
+  owning/ref range mutable-RA/const-forward subscript behavior not added;
+  optional SFINAE template parameter rename `V` -> `I`; optional `THEN`
+  wrapper around static assertions; local detection-trait duplication
+  accepted; strict Clang evidence requires the existing lifetime-safety
+  suppressions for pre-existing untouched header lines; plan validation uses
+  lvalue-ref zips while owning-view-by-value behavior was verified out-of-tree
+  only.
+- Advisory: laudse reported net -0 lines; `all_random_access_iters` mirrors
+  existing tuple-unpack traits and SFINAE is required so detection traits
+  report false instead of hard-erroring; no findings.
 
 ---
 

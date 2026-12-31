@@ -16,7 +16,44 @@
 #include <ranges>
 #include <string>
 #include <tuple>
+#include <type_traits>
+#include <utility>
 #include <vector>
+
+namespace
+{
+template <typename T, typename = void>
+struct has_subscript : std::false_type
+{};
+
+template <typename T>
+struct has_subscript<T, std::void_t<decltype(std::declval<T&>()[0])>> : std::true_type
+{};
+
+template <typename T, typename = void>
+struct has_const_subscript : std::false_type
+{};
+
+template <typename T>
+struct has_const_subscript<T, std::void_t<decltype(std::declval<T const&>()[0])>> : std::true_type
+{};
+} // namespace
+
+SCENARIO("zip_view operator[] is available only for random-access components", "[edge][subscript]")
+{
+  GIVEN("random-access and non-random-access zips")
+  {
+    using ra_zip     = decltype(gst::ranges::views::zip(std::declval<std::vector<int>&>(),
+                                                        std::declval<std::vector<int>&>()));
+    using non_ra_zip = decltype(gst::ranges::views::zip(std::declval<std::vector<int>&>(),
+                                                        std::declval<std::list<double>&>()));
+
+    STATIC_REQUIRE(has_subscript<ra_zip>::value);
+    STATIC_REQUIRE(has_const_subscript<ra_zip>::value);
+    STATIC_REQUIRE(!has_subscript<non_ra_zip>::value);
+    STATIC_REQUIRE(!has_const_subscript<non_ra_zip>::value);
+  }
+}
 
 SCENARIO("Testing gst::ranges::zip_view with edge scenarios", "[edge]")
 {
