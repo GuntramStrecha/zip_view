@@ -96,6 +96,9 @@ struct has_member_size<T, void_t<decltype(std::declval<T const&>().size())>> : s
 {};
 
 template <typename T>
+using has_size = has_member_size<T>;
+
+template <typename T>
 struct is_c_array : std::is_array<T>
 {};
 
@@ -195,6 +198,20 @@ struct is_sized_view<View, void_t<decltype(std::declval<View const&>().get())>>
           typename std::remove_reference<decltype(std::declval<View const&>().get())>::type>::value>
 {};
 
+template <typename ViewsTuple, typename Seq>
+struct all_views_sized_impl;
+
+template <typename ViewsTuple, std::size_t... Is>
+struct all_views_sized_impl<ViewsTuple, index_sequence<Is...>>
+  : all_true<is_sized_view<typename std::tuple_element<Is, ViewsTuple>::type>::value...>
+{};
+
+template <typename ViewsTuple>
+struct all_views_sized
+  : all_views_sized_impl<ViewsTuple,
+                         typename make_index_sequence<std::tuple_size<ViewsTuple>::value>::type>
+{};
+
 template <typename View, typename = void>
 struct is_common_range : std::false_type
 {};
@@ -249,6 +266,11 @@ public:
   Container&       get() noexcept { return *container_; }
   Container const& get() const noexcept { return *container_; }
 
+  template <typename U = Container>
+  auto size() const ->
+    typename std::enable_if<is_c_array<U>::value || has_member_size<U>::value, std::size_t>::type
+  { return range_size(*container_); }
+
   auto begin() -> decltype(std::begin(*container_)) { return std::begin(*container_); }
   auto end() -> decltype(std::end(*container_)) { return std::end(*container_); }
   auto begin() const -> decltype(std::begin(*container_)) { return std::begin(*container_); }
@@ -283,6 +305,10 @@ public:
 
   Container&       get() noexcept { return container_; }
   Container const& get() const noexcept { return container_; }
+
+  template <typename U = Container>
+  auto size() const -> typename std::enable_if<has_member_size<U>::value, std::size_t>::type
+  { return range_size(container_); }
 
   auto begin() -> decltype(std::begin(container_)) { return std::begin(container_); }
   auto end() -> decltype(std::end(container_)) { return std::end(container_); }
@@ -869,11 +895,12 @@ public:
   auto begin() -> iterator { return begin_impl(INDICES, mutable_cheap_tag{}); }
   auto end() const -> const_iterator { return end_impl(INDICES, const_cheap_tag{}); }
   auto end() -> iterator { return end_impl(INDICES, mutable_cheap_tag{}); }
+  template <typename V                                                            = storage_tuple,
+            typename std::enable_if<detail::all_views_sized<V>::value, int>::type = 0>
   auto size() const -> std::size_t
-  {
-    return static_cast<std::size_t>(std::distance(begin(), end()));
-  }
-  auto empty() const -> bool { return size() == 0; }
+  { return size_impl(INDICES); }
+
+  auto empty() const -> bool { return empty_impl(INDICES); }
 
   auto front() const -> const_references { return *begin(); }
   auto front() -> references { return *begin(); }
@@ -891,6 +918,21 @@ public:
     auto it = end();
     --it;
     return *it;
+  }
+
+private:
+  template <std::size_t... Is>
+  auto size_impl(detail::index_sequence<Is...>) const -> std::size_t
+  { return std::min({detail::range_size(std::get<Is>(views_))...}); }
+
+  template <std::size_t... Is>
+  auto empty_impl(detail::index_sequence<Is...>) const -> bool
+  {
+    bool any_empty = false;
+    static_cast<void>(std::initializer_list<int>{
+      (any_empty = any_empty || (std::get<Is>(views_).begin() == std::get<Is>(views_).end()),
+       0)...});
+    return any_empty;
   }
 };
 

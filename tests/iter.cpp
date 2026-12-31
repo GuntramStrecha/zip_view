@@ -856,6 +856,15 @@ SCENARIO("zip_view end() does not traverse forward ranges", "[iterator]")
       }
     }
 
+    WHEN("empty() is called")
+    {
+      THEN("no underlying iterator is incremented")
+      {
+        REQUIRE_FALSE(zipped.empty());
+        REQUIRE(increments == 0);
+      }
+    }
+
     WHEN("the iterator is advanced")
     {
       auto it = zipped.begin();

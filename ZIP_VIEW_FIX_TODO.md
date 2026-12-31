@@ -936,9 +936,9 @@ templates assume at least one component.
 
 ## Task 9: Constrain `zip_view::size()` to all-sized component views and reimplement `empty()` without it
 
-- [ ] Priority: P0
-- [ ] Area: `include/zip_view.hpp` (the views and `zip_view`)
-- [ ] Preconditions: Task 5, Task 6
+- [x] Priority: P0
+- [x] Area: `include/zip_view.hpp` (the views and `zip_view`)
+- [x] Preconditions: Task 5, Task 6
 
 (Merged with former Task 10: `empty()` currently calls `size()`, so
 constraining `size()` without simultaneously reimplementing `empty()`
@@ -1026,12 +1026,53 @@ all ranges via `min_size()`.
   `z.empty()` does NOT increment the counter.
 - `[VBASE]`.
 
+### Completion
+
+- Validation: Debug `cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug` configure and
+  build of `ZipViewTests`, `ZipViewExamples`, and `ZipViewCxx11Smoke` clean;
+  `ctest --test-dir build --output-on-failure` 2/2 passed; C++11 smoke exits 0;
+  focused `[size]` 9 assertions in 2 test cases; `[iterator]` 67 assertions in
+  10 test cases; `[traits]` 59 assertions in 8 test cases; full suite 759
+  assertions in 123 test cases; strict C++11 `clang++`/`g++` syntax checks on
+  `tests/cxx11_smoke.cpp` clean; strict Clang 23 `-Weverything` on
+  `tests/size.cpp` without `-Wno-unsafe-buffer-usage` clean; changed lines
+  clang-format clean and `git diff --check` clean; QA probes verified
+  availability for vector+array, vector+vector, vector+deque, vector+list,
+  vector+C-array, C-array-only, and C-array+forward_list combinations,
+  unsized/nested/const/temporary/input ranges, no iterator increments in
+  `size()`/`empty()`, and C++11 runtime behavior.
+- Gates: laudse advisory `Minimal. Ship.` after unifying
+  `owning_view::size()` on `range_size` and retaining the plan-mandated
+  `all_views_sized`/`has_size` helpers; cpp-reviewer `APPROVED` with accepted
+  out-of-contract minor notes; clean-code-reviewer `APPROVED` with accepted
+  notes; qa-engineer `APPROVED` with non-blocking notes.
+- Accepted notes (non-blocking): add an explicit vector+C-array static probe
+  (single C-array plus mixed runtime check currently cover the same behavior)
+  and a direct `empty()` assertion on a `std::forward_list` zip; latent
+  predicate mismatch where `is_sized_view<owning_view<C-array>>` is true but
+  `owning_view::size()` only accepts `has_member_size` (arrays never reach
+  `owning_view` through the public API); direct `zip_view<>` instantiation sees
+  vacuous `all_views_sized`/`std::min({})` and `end_impl` already has the same
+  vacuous-pack shape (out of contract; zero-arg `views::zip()` returns
+  `empty_zip_view`); `empty()` requires equality-comparable component
+  `begin()`/`end()` (same common-type assumption as the previous
+  `size()`/`std::distance`, and the plan prescribes begin==end); optional
+  one-line comment for the plan-mandated `has_size` alias; `empty_impl`
+  evaluates all component pairs per plan; `size_impl` follows the file's
+  `*_impl(index_sequence)` convention; clang-format 23 alignment deltas in new
+  test file are version-skew relative to repo tooling.
+- Advisory: laudse round 1 `Simplify` suggested removing `all_views_sized` and
+  `has_size`; preserved because Task 9 Step 2 and Validation name them
+  explicitly. The safe consistency cleanup (`owning_view::size()` using
+  `range_size(container_)`) was applied. Re-review reported net `-0 lines
+  possible`.
+
 ---
 
 ## Task 10: Reimplement `empty()` without `size()` — MERGED INTO TASK 9
 
-- [ ] Priority: P0
-- [ ] Area: `include/zip_view.hpp`
+- [x] Priority: P0
+- [x] Area: `include/zip_view.hpp`
 
 This task was merged into Task 9. `empty()` calls `size()`, so
 constraining `size()` (Task 9) without reimplementing `empty()` in the
