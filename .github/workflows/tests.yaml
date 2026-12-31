@@ -35,18 +35,18 @@ jobs:
             cpp_compiler: clang++
             build_type: Release
             cmake_flags: ""
-          # ubuntu-24.04-arm with GCC (native ARM64)
-          - os: ubuntu-24.04-arm
+          # ubuntu-26.04-arm with GCC (native ARM64)
+          - os: ubuntu-26.04-arm
             cpp_compiler: g++
             build_type: Release
             cmake_flags: ""
-          # ubuntu-24.04-arm with Clang (native ARM64)
-          - os: ubuntu-24.04-arm
+          # ubuntu-26.04-arm with Clang (native ARM64)
+          - os: ubuntu-26.04-arm
             cpp_compiler: clang++
             build_type: Release
             cmake_flags: ""
-          # ubuntu-24.04-arm with ARM32 cross-compile
-          - os: ubuntu-24.04-arm
+          # ubuntu-26.04-arm with ARM32 cross-compile
+          - os: ubuntu-26.04-arm
             cpp_compiler: arm-linux-gnueabihf-g++
             build_type: Release
             cmake_flags: "-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-arm"
@@ -85,7 +85,7 @@ jobs:
         -S ${{ github.workspace }}
 
     - name: Build
-      run: cmake --build ${{ steps.strings.outputs.build-output-dir }} --config ${{ matrix.build_type }} --target ZipViewTests --parallel
+      run: cmake --build ${{ steps.strings.outputs.build-output-dir }} --config ${{ matrix.build_type }} --target ZipViewTests ZipViewCxx11Smoke --parallel
 
     - name: Test
       run: ctest --test-dir ${{ steps.strings.outputs.build-output-dir }} -C ${{ matrix.build_type }} --output-on-failure
