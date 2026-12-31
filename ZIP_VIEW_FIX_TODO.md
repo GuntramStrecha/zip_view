@@ -770,10 +770,10 @@ Important pitfalls a simpler agent must NOT step in:
 
 ## Task 7: Constrain `views::zip` to range-like arguments
 
-- [ ] Priority: P0
-- [ ] Area: `include/zip_view.hpp` (the `views::zip` overload and
+- [x] Priority: P0
+- [x] Area: `include/zip_view.hpp` (the `views::zip` overload and
   `zip_view` constructor)
-- [ ] Preconditions: Task 5 (`is_view_storable`), Task 6 (iterator core
+- [x] Preconditions: Task 5 (`is_view_storable`), Task 6 (iterator core
   stable)
 
 ### Description
@@ -804,6 +804,31 @@ instantiation for non-ranges. C++23 constrains it to viewable ranges.
   - `STATIC_REQUIRE(can_zip<std::vector<int>>::value)` (rvalue).
 - `[VBASE]`.
 - C++11 smoke target.
+
+### Completion
+
+- Validation: Debug reconfigure/build of `ZipViewTests`,
+  `ZipViewExamples`, and `ZipViewCxx11Smoke` is clean; `ctest` passes
+  2/2; focused `[constraints]` passes 3 assertions in 1 test case; full
+  suite passes 715 assertions in 120 test cases; C++11 smoke exits 0;
+  strict Clang 23 `-Weverything` passes on `tests/constraints.cpp`
+  without `-Wno-unsafe-buffer-usage`; changed lines are clang-format
+  clean and `git diff --check` is clean; QA out-of-tree `qa_phase7.cpp`
+  verified accepted/rejected SFINAE cases and runtime behavior.
+- Gates: laudse advisory `Minimal. Ship.`; cpp-reviewer `APPROVED`
+  (minor/nit accepted notes); clean-code-reviewer `APPROVED` (Low
+  notes); qa-engineer `APPROVED` (non-blocking notes).
+- Accepted notes (non-blocking): constructor-level and lvalue-non-range
+  regression tests are a follow-up (three required cases are covered);
+  the duplicate `all_true<is_view_storable<...>>` constraint could use
+  an optional helper if a third site appears; mismatched explicit
+  class-template arguments remain a pre-existing hard error;
+  `std::void_t` is acceptable in C++23 tests; const rvalue ranges are a
+  pre-existing limitation; mutable-only rvalue ranges are tracked by
+  Task 17; zero-argument `views::zip()` is tracked by Task 8.
+- Advisory: laudse reported net -0 lines possible; both
+  `is_view_storable` and `all_true` pre-exist and are only wired into
+  the two enable_ifs; template reflow is harmless.
 
 ---
 

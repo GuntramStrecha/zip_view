@@ -792,8 +792,11 @@ private:
   }
 
 public:
-  template <typename... Cs,
-            typename std::enable_if<sizeof...(Cs) == sizeof...(Containers), int>::type = 0>
+  template <
+    typename... Cs,
+    typename std::enable_if<sizeof...(Cs) == sizeof...(Containers) &&
+                              detail::all_true<detail::is_view_storable<Cs>::value...>::value,
+                            int>::type = 0>
   explicit zip_view(Cs&&... containers) noexcept(
     std::is_nothrow_constructible<storage_tuple, detail::view_t<Cs>...>::value)
     : views_(detail::view_t<Cs>(std::forward<Cs>(containers))...)
@@ -846,7 +849,10 @@ public:
 
 namespace views
 {
-template <typename... Containers>
+template <
+  typename... Containers,
+  typename std::enable_if<detail::all_true<detail::is_view_storable<Containers>::value...>::value,
+                          int>::type = 0>
 auto zip(Containers&&... containers) noexcept(noexcept(
   zip_view<Containers&&...>(std::forward<Containers>(containers)...))) -> zip_view<Containers&&...>
 {
