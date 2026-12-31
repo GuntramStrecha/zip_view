@@ -473,10 +473,10 @@ code): `index_sequence`, `make_index_sequence`, `is_at_least_category`,
 
 ## Task 6: Iterator core rewrite — strategy split, category, value/reference, iter_swap, iter_move, end-handling
 
-- [ ] Priority: P0
-- [ ] Area: `include/zip_view.hpp` (the `basic_iterator` block,
+- [x] Priority: P0
+- [x] Area: `include/zip_view.hpp` (the `basic_iterator` block,
   `min_size`, `begin_impl`, `end_impl`, `subscripts`)
-- [ ] Preconditions: Tasks 4, 5
+- [x] Preconditions: Tasks 4, 5
 
 ### Description
 
@@ -719,6 +719,52 @@ Important pitfalls a simpler agent must NOT step in:
   (vector+vector zips) must not regress by more than 10%. If they do,
   inspect: most likely cause is missed `is_common_range` detection
   forcing the sentinel path.
+
+### Completion
+
+- Validation: Debug `ZipViewTests`, `ZipViewExamples`, and
+  `ZipViewCxx11Smoke` built; `ctest` 2/2 passed; full suite 712
+  assertions in 119 cases; focused `[iterator]` 65/10,
+  `[iterator_category]` 9/3, `[algorithms]` 204/47,
+  `[algorithms][move]` 16/2, `[algorithms][swap]` 9/2,
+  `[iterator][back]` 10/2, `[temporaries]` 21/8; strict C++11
+  clang/g++ checks clean; strict Clang 23 `-Weverything` clean without
+  `-Wno-unsafe-buffer-usage`; formatting/diff checks clean;
+  ASan/UBSan proxy and back probes clean; QA independent probes match
+  `std::ranges::zip`; vector+array benchmark gate passed (after5 ratios
+  0.940-1.073; QA clean-snapshot rounds all within 10%).
+- Gates: laudse advisory `Minimal. Ship.` after safe alias
+  simplification; cpp-reviewer round 1 `CHANGES_REQUESTED` (sentinel
+  `back()` used forbidden `--end()`; `iter_move` returned dangling
+  references for proxy/prvalue dereference) fixed, round 2 `APPROVED`;
+  clean-code-reviewer `APPROVED` with accepted Medium/Low notes;
+  qa-engineer `APPROVED` with non-blocking notes.
+- Accepted notes (non-blocking): Clean Code Medium/Low notes (add why
+  comment on `zip_iter_move_element` lvalue T&& vs proxy-by-value rule;
+  distinguish tuple-vs-pack helper names; readability aliases for
+  `zip_use_cheap_end`; replace plan-artifact comment references; trim
+  duplicated operator rationale; align `declval<Iter&>` vs
+  `Iter const&`; dedupe `end_impl` true-overload min-length expression;
+  optional `back()` helper dedupe; comment `any_equal`; test style
+  cleanups for vector<bool> init, bool static_assert, postfix `++`,
+  probe-iterator comments/names, advance-test comment, optional
+  post-equality increment assertion); C++ residual notes (sentinel
+  random-access ops other than `operator-` and end-type assumption are
+  documented and intentionally left to Tasks 9, 11, 12, 14); QA notes
+  (nested-iota cheap-path benchmark codegen volatility outside the
+  vector+array gate shows mixed faster/slower results and a moved std
+  control; sentinel `--` precondition still permits e.g. `std::reverse`
+  on unequal sentinel zips, accepted by D6/Task 6.3 and worth README
+  wording; `zip_iter_move_element` returns decayed value for non-lvalue
+  T&& dereference like `move_iterator`, matching plan rule but not
+  C++23 `iter_rvalue_reference_t`; mutable-only range const iteration
+  remains deferred to Task 17).
+- Advisory: laudse round 1 `Simplify: end_state is_end_ + equals →
+  single any-component equality`; applied only the safe tag-alias
+  simplification; retained plan-mandated `is_end_` (D5/Task 6.3),
+  Task 5 traits (needed by Tasks 7-9 and `tests/traits.cpp`), and
+  `is_swappable_iter` (Task 6.6); sentinel `--end()` precondition is
+  tracked by D6/Task 11.
 
 ---
 

@@ -16,6 +16,7 @@
 #include <iterator>
 #include <list>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 SCENARIO("zip_view iterator category is computed from weakest underlying iterator",
@@ -397,8 +398,9 @@ SCENARIO("Testing std::advance and std::distance with zip_view iterators", "[ite
 
     WHEN("Using std::advance backward on bidirectional iterator")
     {
-      auto it = zipped.end();
-      std::advance(it, -2);
+      auto it = zipped.begin();
+      std::advance(it, 4);
+      std::advance(it, -1);
 
       THEN("Iterator moves backward correctly") { REQUIRE(std::get<0>(*it) == 40); }
     }
@@ -590,9 +592,7 @@ namespace
 {
 // Minimal forward iterator whose ADL iter_swap is potentially throwing. The
 // static checks below guard the removal of unconditional noexcept from zip's
-// iterators. The current implementation swaps dereferenced elements with
-// std::swap, so the friend is not called yet. The ADL path arrives with the
-// iterator rewrite.
+// iterators, and the runtime swap exercises the ADL iter_swap path.
 struct throwing_swap_iterator
 {
   using iterator_category = std::forward_iterator_tag;
@@ -618,7 +618,8 @@ struct throwing_swap_iterator
   }
   auto operator==(throwing_swap_iterator const& other) const -> bool
   { return arr == other.arr && idx == other.idx; }
-  auto operator!=(throwing_swap_iterator const& other) const -> bool { return !(*this == other); }
+  [[maybe_unused]] auto operator!=(throwing_swap_iterator const& other) const -> bool
+  { return !(*this == other); }
 
   [[maybe_unused]] friend void iter_swap(throwing_swap_iterator a,
                                          throwing_swap_iterator b) noexcept(false)
@@ -680,6 +681,286 @@ SCENARIO("zip_view operations are not unconditionally noexcept", "[iterator]")
       iter_swap(next, it);
 
       THEN("the underlying elements are swapped") { REQUIRE(data == std::array<int, 3>{2, 1, 3}); }
+    }
+  }
+}
+
+namespace
+{
+struct input_range_iterator
+{
+  using iterator_category = std::input_iterator_tag;
+  using value_type        = int;
+  using difference_type   = std::ptrdiff_t;
+  using pointer           = int const*;
+  using reference         = int const&;
+
+  std::array<int, 3> const* values = nullptr;
+  std::size_t               index  = 0;
+
+  [[maybe_unused]] auto operator*() const -> int const& { return (*values)[index]; }
+  [[maybe_unused]] auto operator++() -> input_range_iterator&
+  {
+    ++index;
+    return *this;
+  }
+  [[maybe_unused]] auto operator++(int) -> input_range_iterator
+  {
+    auto tmp = *this;
+    ++index;
+    return tmp;
+  }
+  auto operator==(input_range_iterator const& other) const -> bool
+  { return values == other.values && index == other.index; }
+  [[maybe_unused]] auto operator!=(input_range_iterator const& other) const -> bool
+  { return !(*this == other); }
+};
+
+struct input_range
+{
+  std::array<int, 3> const* values;
+
+  [[maybe_unused]] auto begin() const -> input_range_iterator { return {values, 0}; }
+  [[maybe_unused]] auto end() const -> input_range_iterator { return {values, 3}; }
+};
+
+struct counted_forward_iterator
+{
+  using iterator_category = std::forward_iterator_tag;
+  using value_type        = int;
+  using difference_type   = std::ptrdiff_t;
+  using pointer           = int const*;
+  using reference         = int const&;
+
+  std::array<int, 3> const* values     = nullptr;
+  std::size_t               index      = 0;
+  int*                      increments = nullptr;
+
+  [[maybe_unused]] auto operator*() const -> int const& { return (*values)[index]; }
+  auto                  operator++() -> counted_forward_iterator&
+  {
+    ++index;
+    ++*increments;
+    return *this;
+  }
+  [[maybe_unused]] auto operator++(int) -> counted_forward_iterator
+  {
+    auto tmp = *this;
+    ++*this;
+    return tmp;
+  }
+  auto operator==(counted_forward_iterator const& other) const -> bool
+  { return values == other.values && index == other.index; }
+  [[maybe_unused]] auto operator!=(counted_forward_iterator const& other) const -> bool
+  { return !(*this == other); }
+};
+
+struct counted_forward_range
+{
+  std::array<int, 3> const* values;
+  int*                      increments;
+
+  auto begin() const -> counted_forward_iterator { return {values, 0, increments}; }
+  auto end() const -> counted_forward_iterator { return {values, 3, increments}; }
+};
+
+struct random_access_iterator
+{
+  using iterator_category = std::random_access_iterator_tag;
+  using value_type        = int;
+  using difference_type   = std::ptrdiff_t;
+  using pointer           = int*;
+  using reference         = int&;
+
+  std::array<int, 3>* values = nullptr;
+  std::size_t         index  = 0;
+
+  [[maybe_unused]] auto operator*() const -> int& { return (*values)[index]; }
+};
+
+struct const_forward_iterator
+{
+  using iterator_category = std::forward_iterator_tag;
+  using value_type        = int;
+  using difference_type   = std::ptrdiff_t;
+  using pointer           = int const*;
+  using reference         = int const&;
+
+  std::array<int, 3> const* values = nullptr;
+  std::size_t               index  = 0;
+
+  [[maybe_unused]] auto operator*() const -> int const& { return (*values)[index]; }
+};
+
+struct asymmetric_range
+{
+  std::array<int, 3> data = {{1, 2, 3}};
+
+  [[maybe_unused]] auto begin() -> random_access_iterator { return {&data, 0}; }
+  [[maybe_unused]] auto end() -> random_access_iterator { return {&data, 3}; }
+  [[maybe_unused]] auto begin() const -> const_forward_iterator { return {&data, 0}; }
+  [[maybe_unused]] auto end() const -> const_forward_iterator { return {&data, 3}; }
+};
+} // namespace
+
+SCENARIO("zip_view over an input range has input iterator category", "[iterator_category]")
+{
+  GIVEN("A zip_view over an input-only range")
+  {
+    std::array<int, 3> values = {{1, 2, 3}};
+    auto               zipped = gst::ranges::views::zip(input_range{&values});
+
+    WHEN("we inspect the iterator category")
+    {
+      using iterator_type = decltype(zipped.begin());
+      using category      = typename std::iterator_traits<iterator_type>::iterator_category;
+
+      THEN("the category is input_iterator_tag")
+      { STATIC_REQUIRE(std::is_same<category, std::input_iterator_tag>::value); }
+    }
+  }
+}
+
+SCENARIO("zip_view end() does not traverse forward ranges", "[iterator]")
+{
+  GIVEN("A forward range whose iterator counts increments")
+  {
+    std::array<int, 3>    values     = {{1, 2, 3}};
+    int                   increments = 0;
+    counted_forward_range range      = {&values, &increments};
+
+    auto zipped = gst::ranges::views::zip(range);
+
+    WHEN("end() is called")
+    {
+      auto last = zipped.end();
+
+      THEN("no underlying iterator is incremented")
+      {
+        REQUIRE(increments == 0);
+        REQUIRE(last == zipped.end());
+      }
+    }
+
+    WHEN("the iterator is advanced")
+    {
+      auto it = zipped.begin();
+      ++it;
+
+      THEN("the increment counter increases")
+      {
+        REQUIRE(increments == 1);
+        REQUIRE(it != zipped.end());
+      }
+    }
+  }
+}
+
+SCENARIO("zip_view const iteration follows the range's const iterators", "[iterator_category]")
+{
+  GIVEN("A range with random-access mutable iterators and forward-only const iterators")
+  {
+    auto zipped = gst::ranges::views::zip(asymmetric_range{});
+
+    WHEN("we inspect mutable and const iterator categories")
+    {
+      using iterator_type       = decltype(zipped)::iterator;
+      using const_iterator_type = decltype(zipped)::const_iterator;
+      using mutable_category    = typename std::iterator_traits<iterator_type>::iterator_category;
+      using const_category = typename std::iterator_traits<const_iterator_type>::iterator_category;
+
+      THEN("mutable iteration is random access")
+      { STATIC_REQUIRE(std::is_same<mutable_category, std::random_access_iterator_tag>::value); }
+
+      THEN("const iteration is forward only")
+      { STATIC_REQUIRE(std::is_same<const_category, std::forward_iterator_tag>::value); }
+    }
+  }
+}
+
+namespace
+{
+template <typename T, typename = void>
+struct has_mutable_back : std::false_type
+{};
+
+template <typename T>
+struct has_mutable_back<T, std::void_t<decltype(std::declval<T&>().back())>> : std::true_type
+{};
+
+template <typename T, typename = void>
+struct has_const_back : std::false_type
+{};
+
+template <typename T>
+struct has_const_back<T, std::void_t<decltype(std::declval<T const&>().back())>> : std::true_type
+{};
+} // namespace
+
+SCENARIO("zip_view back() is unavailable on the sentinel path", "[iterator][back]")
+{
+  GIVEN("a zip_view over a vector and a shorter list")
+  {
+    std::vector<int> vec    = {1, 2, 3};
+    std::list<char>  lst    = {'a', 'b'};
+    auto             zipped = gst::ranges::views::zip(vec, lst);
+
+    THEN("mutable and const back() are ill-formed")
+    {
+      STATIC_REQUIRE(!has_mutable_back<decltype(zipped)>::value);
+      STATIC_REQUIRE(!has_const_back<decltype(zipped)>::value);
+    }
+  }
+
+  GIVEN("a zip_view with an empty vector and a non-empty list")
+  {
+    std::vector<int> empty;
+    std::list<int>   lst    = {1, 2};
+    auto             zipped = gst::ranges::views::zip(empty, lst);
+
+    THEN("mutable and const back() are ill-formed")
+    {
+      STATIC_REQUIRE(!has_mutable_back<decltype(zipped)>::value);
+      STATIC_REQUIRE(!has_const_back<decltype(zipped)>::value);
+    }
+  }
+}
+
+SCENARIO("zip_view back() is available on the cheap path", "[iterator][back]")
+{
+  GIVEN("a zip_view over unequal-length vectors")
+  {
+    std::vector<int> first  = {1, 2, 3};
+    std::vector<int> second = {4, 5};
+    auto             zipped = gst::ranges::views::zip(first, second);
+
+    THEN("mutable and const back() are well-formed")
+    {
+      STATIC_REQUIRE(has_mutable_back<decltype(zipped)>::value);
+      STATIC_REQUIRE(has_const_back<decltype(zipped)>::value);
+    }
+
+    WHEN("back() is called on the mutable zip_view")
+    {
+      auto last = zipped.back();
+
+      THEN("it returns the lockstep-last elements")
+      {
+        REQUIRE(std::get<0>(last) == 2);
+        REQUIRE(std::get<1>(last) == 5);
+      }
+    }
+
+    WHEN("back() is called on a const zip_view")
+    {
+      auto const& const_zipped = zipped;
+      auto        last         = const_zipped.back();
+
+      THEN("it returns the lockstep-last elements")
+      {
+        REQUIRE(std::get<0>(last) == 2);
+        REQUIRE(std::get<1>(last) == 5);
+      }
     }
   }
 }

@@ -14,7 +14,9 @@
 #include <array>
 #include <functional>
 #include <list>
+#include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace std::string_literals;
@@ -1744,5 +1746,159 @@ SCENARIO("Range-based for on inline temporary nested zip_views", "[zip_view][nes
       sum     += std::get<0>(t0) + std::get<1>(elem);
     }
     REQUIRE(sum == 30);
+  }
+}
+
+SCENARIO("std::ranges::move moves elements through zip_view iterators", "[algorithms][move]")
+{
+  GIVEN("Source and destination vectors of unique_ptr")
+  {
+    std::vector<std::unique_ptr<int>> source;
+    source.push_back(std::make_unique<int>(1));
+    source.push_back(std::make_unique<int>(2));
+    source.push_back(std::make_unique<int>(3));
+    std::vector<std::unique_ptr<int>> destination(3);
+
+    auto source_zip      = gst::ranges::views::zip(source);
+    auto destination_zip = gst::ranges::views::zip(destination);
+
+    THEN("iter_move returns an rvalue-reference tuple for lvalue-reference dereference")
+    {
+      using move_type = decltype(iter_move(source_zip.begin()));
+      STATIC_REQUIRE(std::is_same<move_type, std::tuple<std::unique_ptr<int>&&>>::value);
+    }
+
+    WHEN("std::ranges::move transfers the elements")
+    {
+      std::ranges::move(source_zip, destination_zip.begin());
+
+      THEN("source pointers are empty and destination owns the values")
+      {
+        REQUIRE(source[0] == nullptr);
+        REQUIRE(source[1] == nullptr);
+        REQUIRE(source[2] == nullptr);
+        REQUIRE(destination[0] != nullptr);
+        REQUIRE(destination[1] != nullptr);
+        REQUIRE(destination[2] != nullptr);
+        REQUIRE(*destination[0] == 1);
+        REQUIRE(*destination[1] == 2);
+        REQUIRE(*destination[2] == 3);
+      }
+    }
+  }
+}
+
+SCENARIO("zip_view iter_move returns proxy values by value for vector<bool>", "[algorithms][move]")
+{
+  GIVEN("Source and destination vectors of bool")
+  {
+    std::vector<bool> source      = {true, false, true};
+    std::vector<bool> destination = std::vector<bool>(3, false);
+
+    auto source_zip      = gst::ranges::views::zip(source);
+    auto destination_zip = gst::ranges::views::zip(destination);
+
+    THEN("iter_move returns a tuple holding vector<bool>::reference by value")
+    {
+      using move_type = decltype(iter_move(source_zip.begin()));
+      STATIC_REQUIRE(std::is_same<move_type, std::tuple<std::vector<bool>::reference>>::value);
+    }
+
+    WHEN("the iter_move result is read directly")
+    {
+      auto moved = iter_move(source_zip.begin());
+
+      THEN("the first component holds the proxy value")
+      { REQUIRE(static_cast<bool>(std::get<0>(moved)) == true); }
+    }
+
+    WHEN("std::ranges::move transfers the elements")
+    {
+      std::ranges::move(source_zip, destination_zip.begin());
+
+      THEN("destination matches the source values")
+      {
+        REQUIRE(destination.size() == source.size());
+        REQUIRE(destination[0] == source[0]);
+        REQUIRE(destination[1] == source[1]);
+        REQUIRE(destination[2] == source[2]);
+      }
+    }
+  }
+}
+
+namespace
+{
+struct counting_swap_iterator
+{
+  using iterator_category = std::forward_iterator_tag;
+  using value_type        = int;
+  using difference_type   = std::ptrdiff_t;
+  using pointer           = int*;
+  using reference         = int&;
+
+  std::array<int, 3>* values = nullptr;
+  std::size_t         index  = 0;
+  int*                swaps  = nullptr;
+
+  auto operator*() const -> int& { return (*values)[index]; }
+  auto operator++() -> counting_swap_iterator&
+  {
+    ++index;
+    return *this;
+  }
+  [[maybe_unused]] auto operator++(int) -> counting_swap_iterator
+  {
+    auto tmp = *this;
+    ++index;
+    return tmp;
+  }
+  auto operator==(counting_swap_iterator const& other) const -> bool
+  { return values == other.values && index == other.index; }
+  [[maybe_unused]] auto operator!=(counting_swap_iterator const& other) const -> bool
+  { return !(*this == other); }
+
+  friend void iter_swap(counting_swap_iterator lhs, counting_swap_iterator rhs)
+  {
+    ++*lhs.swaps;
+    int const tmp = *lhs;
+    *lhs          = *rhs;
+    *rhs          = tmp;
+  }
+};
+
+struct counting_swap_range
+{
+  std::array<int, 3>* values;
+  int*                swaps;
+
+  auto begin() const -> counting_swap_iterator { return {values, 0, swaps}; }
+  auto end() const -> counting_swap_iterator { return {values, 3, swaps}; }
+};
+} // namespace
+
+SCENARIO("swap_ranges on zip_view uses component ADL iter_swap", "[algorithms][swap]")
+{
+  GIVEN("Two zips of custom ranges whose iterators count ADL iter_swap calls")
+  {
+    std::array<int, 3>  left         = {{1, 2, 3}};
+    std::array<int, 3>  right        = {{4, 5, 6}};
+    int                 swap_count   = 0;
+    counting_swap_range left_range   = {&left, &swap_count};
+    counting_swap_range right_range  = {&right, &swap_count};
+    auto                zipped_left  = gst::ranges::views::zip(left_range);
+    auto                zipped_right = gst::ranges::views::zip(right_range);
+
+    WHEN("std::ranges::swap_ranges swaps the zipped elements")
+    {
+      std::ranges::swap_ranges(zipped_left, zipped_right);
+
+      THEN("each component pair is swapped through ADL iter_swap")
+      {
+        REQUIRE(swap_count == 3);
+        REQUIRE(left == std::array<int, 3>{4, 5, 6});
+        REQUIRE(right == std::array<int, 3>{1, 2, 3});
+      }
+    }
   }
 }

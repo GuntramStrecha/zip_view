@@ -44,11 +44,15 @@ struct index_sequence
 
 template <std::size_t N, std::size_t... Is>
 struct make_index_sequence : make_index_sequence<N - 1, N - 1, Is...>
-{};
+{
+  using type = typename make_index_sequence<N - 1, N - 1, Is...>::type;
+};
 
 template <std::size_t... Is>
 struct make_index_sequence<0, Is...> : index_sequence<Is...>
-{};
+{
+  using type = index_sequence<Is...>;
+};
 
 template <typename...>
 struct make_void
@@ -292,17 +296,142 @@ struct view_type
 
 template <typename T>
 using view_t = typename view_type<T>::type;
+
+template <typename IterTuple, typename Seq>
+struct zip_iter_category_impl;
+
+template <typename IterTuple, std::size_t... Is>
+struct zip_iter_category_impl<IterTuple, index_sequence<Is...>>
+{
+  using type = zip_iterator_category<typename std::tuple_element<Is, IterTuple>::type...>;
+};
+
+template <typename IterTuple>
+using zip_iter_category = typename zip_iter_category_impl<
+  IterTuple,
+  typename make_index_sequence<std::tuple_size<IterTuple>::value>::type>::type;
+
+template <typename IterTuple, typename Seq>
+struct zip_iter_value_type_impl;
+
+template <typename IterTuple, std::size_t... Is>
+struct zip_iter_value_type_impl<IterTuple, index_sequence<Is...>>
+{
+  using type = std::tuple<
+    typename std::iterator_traits<typename std::tuple_element<Is, IterTuple>::type>::value_type...>;
+};
+
+template <typename IterTuple>
+using zip_iter_value_type = typename zip_iter_value_type_impl<
+  IterTuple,
+  typename make_index_sequence<std::tuple_size<IterTuple>::value>::type>::type;
+
+template <typename IterTuple, typename Seq>
+struct zip_iter_reference_impl;
+
+template <typename IterTuple, std::size_t... Is>
+struct zip_iter_reference_impl<IterTuple, index_sequence<Is...>>
+{
+  using type =
+    std::tuple<decltype(*std::declval<typename std::tuple_element<Is, IterTuple>::type&>())...>;
+};
+
+template <typename IterTuple>
+using zip_iter_reference = typename zip_iter_reference_impl<
+  IterTuple,
+  typename make_index_sequence<std::tuple_size<IterTuple>::value>::type>::type;
+
+template <typename Iter,
+          bool IsLvalue = std::is_lvalue_reference<decltype(*std::declval<Iter const&>())>::value>
+struct zip_iter_move_element
+{
+  using type = typename std::decay<decltype(*std::declval<Iter const&>())>::type;
+  static auto move(Iter const& it) -> type { return *it; }
+};
+
+template <typename Iter>
+struct zip_iter_move_element<Iter, true>
+{
+  using type = typename std::remove_reference<decltype(*std::declval<Iter const&>())>::type&&;
+  static auto move(Iter const& it) -> type { return std::move(*it); }
+};
+
+template <typename IterTuple, typename Seq>
+struct zip_iter_move_type_impl;
+
+template <typename IterTuple, std::size_t... Is>
+struct zip_iter_move_type_impl<IterTuple, index_sequence<Is...>>
+{
+  using type = std::tuple<
+    typename zip_iter_move_element<typename std::tuple_element<Is, IterTuple>::type>::type...>;
+};
+
+template <typename IterTuple>
+using zip_iter_move_type = typename zip_iter_move_type_impl<
+  IterTuple,
+  typename make_index_sequence<std::tuple_size<IterTuple>::value>::type>::type;
+
+template <typename IterTuple, typename Seq>
+struct all_swappable_iters_impl;
+
+template <typename IterTuple, std::size_t... Is>
+struct all_swappable_iters_impl<IterTuple, index_sequence<Is...>>
+  : all_true<is_swappable_iter<typename std::tuple_element<Is, IterTuple>::type>::value...>
+{};
+
+template <typename IterTuple>
+struct all_swappable_iters
+  : all_swappable_iters_impl<IterTuple,
+                             typename make_index_sequence<std::tuple_size<IterTuple>::value>::type>
+{};
+
+template <typename... Views>
+struct zip_use_cheap_end
+  : std::integral_constant<
+      bool,
+      all_true<is_at_least_random_access<typename std::iterator_traits<decltype(std::begin(
+        std::declval<Views&>()))>::iterator_category>::value...>::value &&
+        all_true<is_common_range<Views>::value...>::value>
+{};
+
+template <typename IterTuple, bool Cheap>
+struct end_state;
+
+template <typename IterTuple>
+struct end_state<IterTuple, true>
+{
+  IterTuple cur_;
+
+  end_state() noexcept(std::is_nothrow_default_constructible<IterTuple>::value) = default;
+  explicit end_state(IterTuple cur) noexcept(std::is_nothrow_move_constructible<IterTuple>::value)
+    : cur_(std::move(cur))
+  {}
+};
+
+template <typename IterTuple>
+struct end_state<IterTuple, false>
+{
+  IterTuple cur_;
+  IterTuple end_;
+  bool      is_end_;
+
+  end_state() noexcept(std::is_nothrow_default_constructible<IterTuple>::value)
+    : cur_(), end_(), is_end_(false)
+  {}
+  end_state(IterTuple  cur,
+            IterTuple  end,
+            bool const is_end) noexcept(std::is_nothrow_move_constructible<IterTuple>::value)
+    : cur_(std::move(cur)), end_(std::move(end)), is_end_(is_end)
+  {}
+};
 } // namespace detail
 
 namespace ranges
 {
 // zip_view provides a view over multiple ranges, iterating over them in lockstep.
 //
-// Important performance note:
-// For non-random-access iterators (bidirectional, forward), size() and end() are O(n)
-// because they must traverse each range to compute the minimum size. In range-based
-// for loops, end() is called repeatedly, resulting in O(n²) complexity. To avoid this,
-// cache the end iterator: for (auto it = z.begin(), e = z.end(); it != e; ++it)
+// end() is O(1) for random-access common ranges. For other ranges, end()
+// returns a sentinel-style iterator that does not traverse the input.
 //
 // Const-correctness note:
 // This view provides shallow constness, matching std::ranges::zip_view behavior.
@@ -333,123 +462,132 @@ private:
 
   storage_tuple views_;
 
-  using references       = std::tuple<decltype(*std::declval<iter_t<Containers>>())...>;
-  using const_references = std::tuple<decltype(*std::declval<const_iter_t<Containers>>())...>;
+  using references       = detail::zip_iter_reference<iterators_mut>;
+  using const_references = detail::zip_iter_reference<iterators_const>;
 
-  using values = std::tuple<
-    typename std::remove_reference<decltype(*std::declval<iter_t<Containers>>())>::type...>;
+  using mutable_cheap_tag = detail::zip_use_cheap_end<detail::view_t<Containers>...>;
+  using const_cheap_tag =
+    detail::zip_use_cheap_end<typename std::add_const<detail::view_t<Containers>>::type...>;
 
-  template <std::size_t... Is>
-  auto min_size(detail::index_sequence<Is...>) const -> std::size_t
-  {
-    return static_cast<std::size_t>(
-      std::min({std::distance(std::get<Is>(views_).begin(), std::get<Is>(views_).end())...}));
-  }
-
-  template <std::size_t... Is>
-  auto begin_impl(detail::index_sequence<Is...>) -> iterators_mut
-  {
-    return std::make_tuple(std::get<Is>(views_).begin()...);
-  }
-
-  template <std::size_t... Is>
-  auto begin_impl(detail::index_sequence<Is...>) const -> iterators_const
-  {
-    return std::make_tuple(std::get<Is>(views_).begin()...);
-  }
-
-  template <std::size_t... Is>
-  auto end_impl(detail::index_sequence<Is...> is) -> iterators_mut
-  {
-    return std::make_tuple(
-      std::next(std::get<Is>(views_).begin(), static_cast<std::ptrdiff_t>(min_size(is)))...);
-  }
-
-  template <std::size_t... Is>
-  auto end_impl(detail::index_sequence<Is...> is) const -> iterators_const
-  {
-    return std::make_tuple(
-      std::next(std::get<Is>(views_).begin(), static_cast<std::ptrdiff_t>(min_size(is)))...);
-  }
-
-  template <std::size_t... Is>
-  auto subscripts(std::ptrdiff_t const index, detail::index_sequence<Is...>) -> references
-  {
-    return references(*std::next(std::get<Is>(views_).begin(), index)...);
-  }
-
-  template <std::size_t... Is>
-  auto subscripts(std::ptrdiff_t const index,
-                  detail::index_sequence<Is...>) const -> const_references
-  {
-    return const_references(*std::next(std::get<Is>(views_).begin(), index)...);
-  }
-
-  template <typename IterTuple>
+  // Strategy documentation for basic_iterator:
+  // - Cheap path (all component iterators random-access AND all views common):
+  //   end() is pre-clipped to the shortest length, operator- is available, and
+  //   equality is tuple equality.
+  // - Sentinel path (everything else): end() stores the component end tuples
+  //   without traversing the ranges, so end() is O(1) for any range. This backport
+  //   assumes each view's end() is convertible to its iterator type; ranges with a
+  //   distinct sentinel type are not supported. The sentinel path provides no
+  //   operator-. Random-access operators other than operator- remain enabled via
+  //   iter_category even on the sentinel path. Sentinel decrement requires a
+  //   non-end iterator: --end() is forbidden because per-component end()-1 is
+  //   wrong for unequal lengths.
+  // - back() requires the cheap path (Task 14, D6).
+  template <typename IterTuple, bool Cheap>
   class basic_iterator
   {
   public:
-    using iter_category     = detail::zip_iterator_category<iter_t<Containers>...>;
+    using iter_category     = detail::zip_iter_category<IterTuple>;
     using iterator_category = iter_category;
-    using value_type        = values;
+    using value_type        = detail::zip_iter_value_type<IterTuple>;
     using size_type         = std::size_t;
     using difference_type   = std::ptrdiff_t;
-    using pointer           = value_type*;
+    using pointer           = void;
+    using reference         = detail::zip_iter_reference<IterTuple>;
 
   private:
-    IterTuple iters_;
+    using state_type     = detail::end_state<IterTuple, Cheap>;
+    using iter_move_type = detail::zip_iter_move_type<IterTuple>;
+
+    state_type state_;
 
     static constexpr bool is_bidirectional =
       detail::is_at_least_bidirectional<iter_category>::value;
     static constexpr bool is_random_access =
       detail::is_at_least_random_access<iter_category>::value;
 
+// Suppresses Clang 23/libc++ -Wunsafe-buffer-usage warnings on iterator ++/--
+// in the hot loop; revisit if these operations change.
+#if defined(__clang__)
+#if __has_warning("-Wunsafe-buffer-usage")
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
+#endif
+#endif
+
     template <std::size_t... Is>
     auto increment(detail::index_sequence<Is...>) -> void
-    {
-      static_cast<void>(std::initializer_list<int>{(std::advance(std::get<Is>(iters_), 1), 0)...});
-    }
+    { static_cast<void>(std::initializer_list<int>{(++std::get<Is>(state_.cur_), 0)...}); }
 
     template <std::size_t... Is>
     auto decrement(detail::index_sequence<Is...>) -> void
-    {
-      static_cast<void>(std::initializer_list<int>{(std::advance(std::get<Is>(iters_), -1), 0)...});
-    }
+    { static_cast<void>(std::initializer_list<int>{(--std::get<Is>(state_.cur_), 0)...}); }
+
+#if defined(__clang__)
+#if __has_warning("-Wunsafe-buffer-usage")
+#pragma clang diagnostic pop
+#endif
+#endif
 
     template <std::size_t... Is>
     auto advance_by(difference_type const n, detail::index_sequence<Is...>) -> void
     {
-      static_cast<void>(std::initializer_list<int>{(std::advance(std::get<Is>(iters_), n), 0)...});
+      static_cast<void>(
+        std::initializer_list<int>{(std::advance(std::get<Is>(state_.cur_), n), 0)...});
     }
 
     template <std::size_t... Is>
-    using deref_tuple =
-      std::tuple<decltype(*std::declval<typename std::tuple_element<Is, IterTuple>::type&>())...>;
+    auto dereference(detail::index_sequence<Is...>) -> reference
+    { return reference(*std::get<Is>(state_.cur_)...); }
 
     template <std::size_t... Is>
-    static auto reference_for(detail::index_sequence<Is...>) -> deref_tuple<Is...>;
+    auto dereference(detail::index_sequence<Is...>) const -> reference
+    { return reference(*std::get<Is>(state_.cur_)...); }
 
     template <std::size_t... Is>
-    auto dereference(detail::index_sequence<Is...>) -> deref_tuple<Is...>
+    static auto any_equal(IterTuple const& lhs, IterTuple const& rhs, detail::index_sequence<Is...>)
+      -> bool
     {
-      return deref_tuple<Is...>(*std::get<Is>(iters_)...);
+      bool result = false;
+      static_cast<void>(std::initializer_list<int>{
+        (result = result || (std::get<Is>(lhs) == std::get<Is>(rhs)), 0)...});
+      return result;
     }
 
-    template <std::size_t... Is>
-    auto dereference(detail::index_sequence<Is...>) const -> deref_tuple<Is...>
+    auto equals(basic_iterator const& other, std::true_type) const -> bool
+    { return state_.cur_ == other.state_.cur_; }
+
+    auto equals(basic_iterator const& other, std::false_type) const -> bool
     {
-      return deref_tuple<Is...>(*std::get<Is>(iters_)...);
+      // Two non-end iterators compare equal iff their cur_ tuples are equal.
+      // A non-end iterator and an end iterator compare equal iff ANY component
+      // of cur_ equals the corresponding stored end_ entry ("stop at shortest").
+      // Two end iterators compare equal.
+      if (state_.is_end_ && other.state_.is_end_) { return true; }
+      if (state_.is_end_ != other.state_.is_end_)
+      {
+        basic_iterator const& live = state_.is_end_ ? other : *this;
+        basic_iterator const& last = state_.is_end_ ? *this : other;
+        return any_equal(live.state_.cur_,
+                         last.state_.end_,
+                         detail::make_index_sequence<std::tuple_size<IterTuple>::value>{});
+      }
+      return state_.cur_ == other.state_.cur_;
     }
 
   public:
-    using reference =
-      decltype(reference_for(detail::make_index_sequence<std::tuple_size<IterTuple>::value>{}));
+    basic_iterator() noexcept(std::is_nothrow_default_constructible<state_type>::value) = default;
 
-    basic_iterator() noexcept(std::is_nothrow_default_constructible<IterTuple>::value) = default;
-
-    explicit basic_iterator(IterTuple iters) noexcept(
+    template <bool C = Cheap, typename std::enable_if<C, int>::type = 0>
+    explicit basic_iterator(IterTuple cur) noexcept(
       std::is_nothrow_move_constructible<IterTuple>::value)
-      : iters_(std::move(iters))
+      : state_(std::move(cur))
+    {}
+
+    template <bool C = Cheap, typename std::enable_if<!C, int>::type = 0>
+    basic_iterator(IterTuple  cur,
+                   IterTuple  end,
+                   bool const is_end) noexcept(std::is_nothrow_move_constructible<IterTuple>::value)
+      : state_(std::move(cur), std::move(end), is_end)
     {}
 
     auto operator++() -> basic_iterator&
@@ -466,23 +604,16 @@ private:
     }
 
     auto operator*() noexcept(noexcept(dereference(INDICES))) -> reference
-    {
-      return dereference(INDICES);
-    }
+    { return dereference(INDICES); }
     auto operator*() const noexcept(noexcept(dereference(INDICES))) -> reference
-    {
-      return dereference(INDICES);
-    }
+    { return dereference(INDICES); }
 
     auto operator==(basic_iterator const& other) const -> bool
-    {
-      return iters_ == other.iters_;
-    }
-    auto operator!=(basic_iterator const& other) const -> bool
-    {
-      return !(*this == other);
-    }
+    { return equals(other, std::integral_constant<bool, Cheap>{}); }
+    auto operator!=(basic_iterator const& other) const -> bool { return !(*this == other); }
 
+    // In the sentinel path, decrement requires a non-end iterator: --end() is
+    // forbidden because per-component end()-1 is wrong for unequal lengths.
     template <bool B = is_bidirectional, typename std::enable_if<B, int>::type = 0>
     auto operator--() -> basic_iterator&
     {
@@ -528,11 +659,11 @@ private:
       return tmp;
     }
 
-    template <bool B = is_random_access, typename std::enable_if<B, int>::type = 0>
+    // The sentinel path has no operator- at all: all-random-access plus
+    // all-common is exactly the cheap condition, so it can never hold here.
+    template <bool B = Cheap && is_random_access, typename std::enable_if<B, int>::type = 0>
     auto operator-(basic_iterator const& other) const -> difference_type
-    {
-      return std::distance(std::get<0>(other.iters_), std::get<0>(iters_));
-    }
+    { return std::get<0>(state_.cur_) - std::get<0>(other.state_.cur_); }
 
     template <bool B = is_random_access, typename std::enable_if<B, int>::type = 0>
     auto operator[](difference_type const n) const -> reference
@@ -544,38 +675,31 @@ private:
 
     template <bool B = is_random_access, typename std::enable_if<B, int>::type = 0>
     auto operator<(basic_iterator const& other) const -> bool
-    {
-      return std::get<0>(iters_) < std::get<0>(other.iters_);
-    }
+    { return std::get<0>(state_.cur_) < std::get<0>(other.state_.cur_); }
 
     template <bool B = is_random_access, typename std::enable_if<B, int>::type = 0>
     auto operator>(basic_iterator const& other) const -> bool
-    {
-      return other < *this;
-    }
+    { return other < *this; }
 
     template <bool B = is_random_access, typename std::enable_if<B, int>::type = 0>
     auto operator<=(basic_iterator const& other) const -> bool
-    {
-      return !(other < *this);
-    }
+    { return !(other < *this); }
 
     template <bool B = is_random_access, typename std::enable_if<B, int>::type = 0>
     auto operator>=(basic_iterator const& other) const -> bool
-    {
-      return !(*this < other);
-    }
+    { return !(*this < other); }
 
     template <bool B = is_random_access, typename std::enable_if<B, int>::type = 0>
     friend auto operator+(difference_type const n, basic_iterator const& it) -> basic_iterator
-    {
-      return it + n;
-    }
+    { return it + n; }
 
+    template <typename I                                                                = IterTuple,
+              typename std::enable_if<detail::all_swappable_iters<I>::value, int>::type = 0>
     friend auto iter_swap(basic_iterator const& lhs, basic_iterator const& rhs) -> void
-    {
-      iter_swap_impl(lhs, rhs, INDICES);
-    }
+    { iter_swap_impl(lhs, rhs, INDICES); }
+
+    friend auto iter_move(basic_iterator const& it) -> iter_move_type
+    { return iter_move_impl(it, detail::make_index_sequence<std::tuple_size<IterTuple>::value>{}); }
 
   private:
     template <std::size_t... Is>
@@ -583,15 +707,91 @@ private:
                                basic_iterator const& rhs,
                                detail::index_sequence<Is...>) -> void
     {
+      using std::iter_swap;
       static_cast<void>(std::initializer_list<int>{
-        (std::swap(*std::get<Is>(lhs.iters_), *std::get<Is>(rhs.iters_)), 0)...});
+        (iter_swap(std::get<Is>(lhs.state_.cur_), std::get<Is>(rhs.state_.cur_)), 0)...});
+    }
+
+    template <std::size_t... Is>
+    static auto iter_move_impl(basic_iterator const& it, detail::index_sequence<Is...>)
+      -> iter_move_type
+    {
+      return iter_move_type(
+        detail::zip_iter_move_element<typename std::tuple_element<Is, IterTuple>::type>::move(
+          std::get<Is>(it.state_.cur_))...);
     }
   };
 
 public:
-  using iterator       = basic_iterator<iterators_mut>;
-  using const_iterator = basic_iterator<iterators_const>;
+  using iterator       = basic_iterator<iterators_mut, mutable_cheap_tag::value>;
+  using const_iterator = basic_iterator<iterators_const, const_cheap_tag::value>;
 
+private:
+  template <typename Iter>
+  static auto advance_iterator(Iter it, std::ptrdiff_t const n) -> Iter
+  {
+    std::advance(it, static_cast<typename std::iterator_traits<Iter>::difference_type>(n));
+    return it;
+  }
+
+  template <std::size_t... Is>
+  auto begin_impl(detail::index_sequence<Is...>, std::true_type) -> iterator
+  { return iterator(iterators_mut(std::get<Is>(views_).begin()...)); }
+
+  template <std::size_t... Is>
+  auto begin_impl(detail::index_sequence<Is...>, std::false_type) -> iterator
+  {
+    return iterator(iterators_mut(std::get<Is>(views_).begin()...),
+                    iterators_mut(std::get<Is>(views_).end()...),
+                    false);
+  }
+
+  template <std::size_t... Is>
+  auto begin_impl(detail::index_sequence<Is...>, std::true_type) const -> const_iterator
+  { return const_iterator(iterators_const(std::get<Is>(views_).begin()...)); }
+
+  template <std::size_t... Is>
+  auto begin_impl(detail::index_sequence<Is...>, std::false_type) const -> const_iterator
+  {
+    return const_iterator(iterators_const(std::get<Is>(views_).begin()...),
+                          iterators_const(std::get<Is>(views_).end()...),
+                          false);
+  }
+
+  template <std::size_t... Is>
+  auto end_impl(detail::index_sequence<Is...>, std::true_type) -> iterator
+  {
+    std::ptrdiff_t const min_len = std::min(
+      {static_cast<std::ptrdiff_t>(std::get<Is>(views_).end() - std::get<Is>(views_).begin())...});
+    return iterator(iterators_mut(advance_iterator(std::get<Is>(views_).begin(), min_len)...));
+  }
+
+  template <std::size_t... Is>
+  auto end_impl(detail::index_sequence<Is...>, std::true_type) const -> const_iterator
+  {
+    std::ptrdiff_t const min_len = std::min(
+      {static_cast<std::ptrdiff_t>(std::get<Is>(views_).end() - std::get<Is>(views_).begin())...});
+    return const_iterator(
+      iterators_const(advance_iterator(std::get<Is>(views_).begin(), min_len)...));
+  }
+
+  template <std::size_t... Is>
+  auto end_impl(detail::index_sequence<Is...>, std::false_type) -> iterator
+  {
+    iterators_mut ends(std::get<Is>(views_).end()...);
+    iterators_mut cur = ends;
+    return iterator(std::move(cur), std::move(ends), true);
+  }
+
+  template <std::size_t... Is>
+  auto end_impl(detail::index_sequence<Is...>, std::false_type) const -> const_iterator
+  {
+    iterators_const ends(std::get<Is>(views_).end()...);
+    iterators_const cur = ends;
+    return const_iterator(std::move(cur), std::move(ends), true);
+  }
+
+public:
   template <typename... Cs,
             typename std::enable_if<sizeof...(Cs) == sizeof...(Containers), int>::type = 0>
   explicit zip_view(Cs&&... containers) noexcept(
@@ -613,31 +813,34 @@ public:
 
   explicit operator bool() const { return !empty(); }
   auto     operator[](typename iterator::difference_type const idx) const -> const_references
-  {
-    return subscripts(idx, INDICES);
-  }
+  { return *std::next(begin(), idx); }
   auto operator[](typename iterator::difference_type const idx) -> references
-  {
-    return subscripts(idx, INDICES);
-  }
+  { return *std::next(begin(), idx); }
 
-  auto           begin() const -> const_iterator { return const_iterator(begin_impl(INDICES)); }
-  auto           begin() -> iterator { return iterator(begin_impl(INDICES)); }
-  auto           end() const -> const_iterator { return const_iterator(end_impl(INDICES)); }
-  auto           end() -> iterator { return iterator(end_impl(INDICES)); }
-  auto size() const -> std::size_t { return min_size(INDICES); }
+  auto begin() const -> const_iterator { return begin_impl(INDICES, const_cheap_tag{}); }
+  auto begin() -> iterator { return begin_impl(INDICES, mutable_cheap_tag{}); }
+  auto end() const -> const_iterator { return end_impl(INDICES, const_cheap_tag{}); }
+  auto end() -> iterator { return end_impl(INDICES, mutable_cheap_tag{}); }
+  auto size() const -> std::size_t
+  { return static_cast<std::size_t>(std::distance(begin(), end())); }
   auto empty() const -> bool { return size() == 0; }
 
-  auto front() const -> const_references { return subscripts(0, INDICES); }
-  auto front() -> references { return subscripts(0, INDICES); }
+  auto front() const -> const_references { return *begin(); }
+  auto front() -> references { return *begin(); }
 
+  template <bool B = const_cheap_tag::value, typename std::enable_if<B, int>::type = 0>
   auto back() const -> const_references
   {
-    return subscripts(static_cast<typename iterator::difference_type>(size() - 1), INDICES);
+    auto it = end();
+    --it;
+    return *it;
   }
+  template <bool B = mutable_cheap_tag::value, typename std::enable_if<B, int>::type = 0>
   auto back() -> references
   {
-    return subscripts(static_cast<typename iterator::difference_type>(size() - 1), INDICES);
+    auto it = end();
+    --it;
+    return *it;
   }
 };
 
