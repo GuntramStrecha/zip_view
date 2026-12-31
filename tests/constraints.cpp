@@ -29,12 +29,10 @@ SCENARIO("views::zip accepts only range-like arguments", "[constraints]")
 {
   GIVEN("a detection trait for whether views::zip is callable")
   {
-    THEN("an lvalue range is accepted")
-    { STATIC_REQUIRE(can_zip<std::vector<int>&>::value); }
+    THEN("an lvalue range is accepted") { STATIC_REQUIRE(can_zip<std::vector<int>&>::value); }
 
     THEN("a non-range is rejected") { STATIC_REQUIRE(!can_zip<int>::value); }
 
-    THEN("an rvalue range is accepted")
-    { STATIC_REQUIRE(can_zip<std::vector<int>>::value); }
+    THEN("an rvalue range is accepted") { STATIC_REQUIRE(can_zip<std::vector<int>>::value); }
   }
 }

@@ -324,9 +324,9 @@ SCENARIO("Testing element read and write through zip_view iterators", "[edge]")
 
       THEN("we can write the elements through the iterators")
       {
-        *zip.begin()                 = std::make_tuple(10, 40.1);
-        *std::next(zip.begin(), 1)   = std::make_tuple(20, 50.2);
-        *std::next(zip.begin(), 2)   = std::make_tuple(30, 60.3);
+        *zip.begin()               = std::make_tuple(10, 40.1);
+        *std::next(zip.begin(), 1) = std::make_tuple(20, 50.2);
+        *std::next(zip.begin(), 2) = std::make_tuple(30, 60.3);
 
         REQUIRE(v1 == std::array<int, 3>{10, 20, 30});
         REQUIRE(v2 == std::list<double>{40.1, 50.2, 60.3});
@@ -342,9 +342,9 @@ SCENARIO("Testing element read and write through zip_view iterators", "[edge]")
 
       THEN("we can still write the elements through the iterators")
       {
-        *zip.begin()                 = std::make_tuple(10, 40.1);
-        *std::next(zip.begin(), 1)   = std::make_tuple(20, 50.2);
-        *std::next(zip.begin(), 2)   = std::make_tuple(30, 60.3);
+        *zip.begin()               = std::make_tuple(10, 40.1);
+        *std::next(zip.begin(), 1) = std::make_tuple(20, 50.2);
+        *std::next(zip.begin(), 2) = std::make_tuple(30, 60.3);
 
         REQUIRE(v1 == std::array<int, 3>{10, 20, 30});
         REQUIRE(v2 == std::list<double>{40.1, 50.2, 60.3});

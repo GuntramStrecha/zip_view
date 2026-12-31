@@ -1809,7 +1809,9 @@ SCENARIO("zip_view iter_move returns proxy values by value for vector<bool>", "[
       auto moved = iter_move(source_zip.begin());
 
       THEN("the first component holds the proxy value")
-      { REQUIRE(static_cast<bool>(std::get<0>(moved)) == true); }
+      {
+        REQUIRE(static_cast<bool>(std::get<0>(moved)) == true);
+      }
     }
 
     WHEN("std::ranges::move transfers the elements")
@@ -1854,9 +1856,13 @@ struct counting_swap_iterator
     return tmp;
   }
   auto operator==(counting_swap_iterator const& other) const -> bool
-  { return values == other.values && index == other.index; }
+  {
+    return values == other.values && index == other.index;
+  }
   [[maybe_unused]] auto operator!=(counting_swap_iterator const& other) const -> bool
-  { return !(*this == other); }
+  {
+    return !(*this == other);
+  }
 
   friend void iter_swap(counting_swap_iterator lhs, counting_swap_iterator rhs)
   {

@@ -172,11 +172,15 @@ using zip_iterator_category = typename zip_iterator_category_impl<Iters...>::typ
 
 template <typename T, std::size_t N>
 auto range_size(T const (&)[N]) -> std::size_t
-{ return N; }
+{
+  return N;
+}
 
 template <typename T>
 auto range_size(T const& t) -> decltype(static_cast<std::size_t>(t.size()))
-{ return static_cast<std::size_t>(t.size()); }
+{
+  return static_cast<std::size_t>(t.size());
+}
 
 template <typename View, typename = void>
 struct is_sized_view : std::false_type
@@ -207,8 +211,8 @@ namespace swap_detail
 using std::swap;
 
 template <typename T>
-auto is_swappable_test(int)
-  -> decltype(swap(std::declval<T>(), std::declval<T>()), std::true_type{});
+auto is_swappable_test(int) -> decltype(swap(std::declval<T>(), std::declval<T>()),
+                                        std::true_type{});
 template <typename T>
 auto is_swappable_test(long) -> std::false_type;
 
@@ -516,11 +520,15 @@ private:
 
     template <std::size_t... Is>
     auto increment(detail::index_sequence<Is...>) -> void
-    { static_cast<void>(std::initializer_list<int>{(++std::get<Is>(state_.cur_), 0)...}); }
+    {
+      static_cast<void>(std::initializer_list<int>{(++std::get<Is>(state_.cur_), 0)...});
+    }
 
     template <std::size_t... Is>
     auto decrement(detail::index_sequence<Is...>) -> void
-    { static_cast<void>(std::initializer_list<int>{(--std::get<Is>(state_.cur_), 0)...}); }
+    {
+      static_cast<void>(std::initializer_list<int>{(--std::get<Is>(state_.cur_), 0)...});
+    }
 
 #if defined(__clang__)
 #if __has_warning("-Wunsafe-buffer-usage")
@@ -537,15 +545,20 @@ private:
 
     template <std::size_t... Is>
     auto dereference(detail::index_sequence<Is...>) -> reference
-    { return reference(*std::get<Is>(state_.cur_)...); }
+    {
+      return reference(*std::get<Is>(state_.cur_)...);
+    }
 
     template <std::size_t... Is>
     auto dereference(detail::index_sequence<Is...>) const -> reference
-    { return reference(*std::get<Is>(state_.cur_)...); }
+    {
+      return reference(*std::get<Is>(state_.cur_)...);
+    }
 
     template <std::size_t... Is>
-    static auto any_equal(IterTuple const& lhs, IterTuple const& rhs, detail::index_sequence<Is...>)
-      -> bool
+    static auto any_equal(IterTuple const& lhs,
+                          IterTuple const& rhs,
+                          detail::index_sequence<Is...>) -> bool
     {
       bool result = false;
       static_cast<void>(std::initializer_list<int>{
@@ -554,7 +567,9 @@ private:
     }
 
     auto equals(basic_iterator const& other, std::true_type) const -> bool
-    { return state_.cur_ == other.state_.cur_; }
+    {
+      return state_.cur_ == other.state_.cur_;
+    }
 
     auto equals(basic_iterator const& other, std::false_type) const -> bool
     {
@@ -584,8 +599,8 @@ private:
     {}
 
     template <bool C = Cheap, typename std::enable_if<!C, int>::type = 0>
-    basic_iterator(IterTuple  cur,
-                   IterTuple  end,
+    basic_iterator(IterTuple cur,
+                   IterTuple end,
                    bool const is_end) noexcept(std::is_nothrow_move_constructible<IterTuple>::value)
       : state_(std::move(cur), std::move(end), is_end)
     {}
@@ -604,12 +619,18 @@ private:
     }
 
     auto operator*() noexcept(noexcept(dereference(INDICES))) -> reference
-    { return dereference(INDICES); }
+    {
+      return dereference(INDICES);
+    }
     auto operator*() const noexcept(noexcept(dereference(INDICES))) -> reference
-    { return dereference(INDICES); }
+    {
+      return dereference(INDICES);
+    }
 
     auto operator==(basic_iterator const& other) const -> bool
-    { return equals(other, std::integral_constant<bool, Cheap>{}); }
+    {
+      return equals(other, std::integral_constant<bool, Cheap>{});
+    }
     auto operator!=(basic_iterator const& other) const -> bool { return !(*this == other); }
 
     // In the sentinel path, decrement requires a non-end iterator: --end() is
@@ -663,7 +684,9 @@ private:
     // all-common is exactly the cheap condition, so it can never hold here.
     template <bool B = Cheap && is_random_access, typename std::enable_if<B, int>::type = 0>
     auto operator-(basic_iterator const& other) const -> difference_type
-    { return std::get<0>(state_.cur_) - std::get<0>(other.state_.cur_); }
+    {
+      return std::get<0>(state_.cur_) - std::get<0>(other.state_.cur_);
+    }
 
     template <bool B = is_random_access, typename std::enable_if<B, int>::type = 0>
     auto operator[](difference_type const n) const -> reference
@@ -675,31 +698,45 @@ private:
 
     template <bool B = is_random_access, typename std::enable_if<B, int>::type = 0>
     auto operator<(basic_iterator const& other) const -> bool
-    { return std::get<0>(state_.cur_) < std::get<0>(other.state_.cur_); }
+    {
+      return std::get<0>(state_.cur_) < std::get<0>(other.state_.cur_);
+    }
 
     template <bool B = is_random_access, typename std::enable_if<B, int>::type = 0>
     auto operator>(basic_iterator const& other) const -> bool
-    { return other < *this; }
+    {
+      return other < *this;
+    }
 
     template <bool B = is_random_access, typename std::enable_if<B, int>::type = 0>
     auto operator<=(basic_iterator const& other) const -> bool
-    { return !(other < *this); }
+    {
+      return !(other < *this);
+    }
 
     template <bool B = is_random_access, typename std::enable_if<B, int>::type = 0>
     auto operator>=(basic_iterator const& other) const -> bool
-    { return !(*this < other); }
+    {
+      return !(*this < other);
+    }
 
     template <bool B = is_random_access, typename std::enable_if<B, int>::type = 0>
     friend auto operator+(difference_type const n, basic_iterator const& it) -> basic_iterator
-    { return it + n; }
+    {
+      return it + n;
+    }
 
     template <typename I                                                                = IterTuple,
               typename std::enable_if<detail::all_swappable_iters<I>::value, int>::type = 0>
     friend auto iter_swap(basic_iterator const& lhs, basic_iterator const& rhs) -> void
-    { iter_swap_impl(lhs, rhs, INDICES); }
+    {
+      iter_swap_impl(lhs, rhs, INDICES);
+    }
 
     friend auto iter_move(basic_iterator const& it) -> iter_move_type
-    { return iter_move_impl(it, detail::make_index_sequence<std::tuple_size<IterTuple>::value>{}); }
+    {
+      return iter_move_impl(it, detail::make_index_sequence<std::tuple_size<IterTuple>::value>{});
+    }
 
   private:
     template <std::size_t... Is>
@@ -713,8 +750,8 @@ private:
     }
 
     template <std::size_t... Is>
-    static auto iter_move_impl(basic_iterator const& it, detail::index_sequence<Is...>)
-      -> iter_move_type
+    static auto iter_move_impl(basic_iterator const& it,
+                               detail::index_sequence<Is...>) -> iter_move_type
     {
       return iter_move_type(
         detail::zip_iter_move_element<typename std::tuple_element<Is, IterTuple>::type>::move(
@@ -736,7 +773,9 @@ private:
 
   template <std::size_t... Is>
   auto begin_impl(detail::index_sequence<Is...>, std::true_type) -> iterator
-  { return iterator(iterators_mut(std::get<Is>(views_).begin()...)); }
+  {
+    return iterator(iterators_mut(std::get<Is>(views_).begin()...));
+  }
 
   template <std::size_t... Is>
   auto begin_impl(detail::index_sequence<Is...>, std::false_type) -> iterator
@@ -748,7 +787,9 @@ private:
 
   template <std::size_t... Is>
   auto begin_impl(detail::index_sequence<Is...>, std::true_type) const -> const_iterator
-  { return const_iterator(iterators_const(std::get<Is>(views_).begin()...)); }
+  {
+    return const_iterator(iterators_const(std::get<Is>(views_).begin()...));
+  }
 
   template <std::size_t... Is>
   auto begin_impl(detail::index_sequence<Is...>, std::false_type) const -> const_iterator
@@ -816,16 +857,22 @@ public:
 
   explicit operator bool() const { return !empty(); }
   auto     operator[](typename iterator::difference_type const idx) const -> const_references
-  { return *std::next(begin(), idx); }
+  {
+    return *std::next(begin(), idx);
+  }
   auto operator[](typename iterator::difference_type const idx) -> references
-  { return *std::next(begin(), idx); }
+  {
+    return *std::next(begin(), idx);
+  }
 
   auto begin() const -> const_iterator { return begin_impl(INDICES, const_cheap_tag{}); }
   auto begin() -> iterator { return begin_impl(INDICES, mutable_cheap_tag{}); }
   auto end() const -> const_iterator { return end_impl(INDICES, const_cheap_tag{}); }
   auto end() -> iterator { return end_impl(INDICES, mutable_cheap_tag{}); }
   auto size() const -> std::size_t
-  { return static_cast<std::size_t>(std::distance(begin(), end())); }
+  {
+    return static_cast<std::size_t>(std::distance(begin(), end()));
+  }
   auto empty() const -> bool { return size() == 0; }
 
   auto front() const -> const_references { return *begin(); }

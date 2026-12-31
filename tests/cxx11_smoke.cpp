@@ -153,9 +153,9 @@ static void smoke_nested_zip()
 
   SMOKE_CHECK(outer.size() == static_cast<std::size_t>(2));
 
-  auto it          = outer.begin();
-  auto first_of_1  = std::get<0>(*it);
-  auto first_of_2  = std::get<1>(*it);
+  auto it         = outer.begin();
+  auto first_of_1 = std::get<0>(*it);
+  auto first_of_2 = std::get<1>(*it);
   SMOKE_CHECK(std::get<0>(first_of_1) == 1);
   SMOKE_CHECK(std::get<1>(first_of_1) == 3);
   SMOKE_CHECK(std::get<0>(first_of_2) == 5);

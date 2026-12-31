@@ -617,9 +617,13 @@ struct throwing_swap_iterator
     return tmp;
   }
   auto operator==(throwing_swap_iterator const& other) const -> bool
-  { return arr == other.arr && idx == other.idx; }
+  {
+    return arr == other.arr && idx == other.idx;
+  }
   [[maybe_unused]] auto operator!=(throwing_swap_iterator const& other) const -> bool
-  { return !(*this == other); }
+  {
+    return !(*this == other);
+  }
 
   [[maybe_unused]] friend void iter_swap(throwing_swap_iterator a,
                                          throwing_swap_iterator b) noexcept(false)
@@ -711,9 +715,13 @@ struct input_range_iterator
     return tmp;
   }
   auto operator==(input_range_iterator const& other) const -> bool
-  { return values == other.values && index == other.index; }
+  {
+    return values == other.values && index == other.index;
+  }
   [[maybe_unused]] auto operator!=(input_range_iterator const& other) const -> bool
-  { return !(*this == other); }
+  {
+    return !(*this == other);
+  }
 };
 
 struct input_range
@@ -750,9 +758,13 @@ struct counted_forward_iterator
     return tmp;
   }
   auto operator==(counted_forward_iterator const& other) const -> bool
-  { return values == other.values && index == other.index; }
+  {
+    return values == other.values && index == other.index;
+  }
   [[maybe_unused]] auto operator!=(counted_forward_iterator const& other) const -> bool
-  { return !(*this == other); }
+  {
+    return !(*this == other);
+  }
 };
 
 struct counted_forward_range
@@ -816,7 +828,9 @@ SCENARIO("zip_view over an input range has input iterator category", "[iterator_
       using category      = typename std::iterator_traits<iterator_type>::iterator_category;
 
       THEN("the category is input_iterator_tag")
-      { STATIC_REQUIRE(std::is_same<category, std::input_iterator_tag>::value); }
+      {
+        STATIC_REQUIRE(std::is_same<category, std::input_iterator_tag>::value);
+      }
     }
   }
 }
@@ -870,10 +884,14 @@ SCENARIO("zip_view const iteration follows the range's const iterators", "[itera
       using const_category = typename std::iterator_traits<const_iterator_type>::iterator_category;
 
       THEN("mutable iteration is random access")
-      { STATIC_REQUIRE(std::is_same<mutable_category, std::random_access_iterator_tag>::value); }
+      {
+        STATIC_REQUIRE(std::is_same<mutable_category, std::random_access_iterator_tag>::value);
+      }
 
       THEN("const iteration is forward only")
-      { STATIC_REQUIRE(std::is_same<const_category, std::forward_iterator_tag>::value); }
+      {
+        STATIC_REQUIRE(std::is_same<const_category, std::forward_iterator_tag>::value);
+      }
     }
   }
 }

@@ -85,7 +85,7 @@ TEST_CASE("is_view_storable accepts range lvalues and movable range rvalues", "[
   STATIC_REQUIRE(gst::detail::is_view_storable<std::vector<int> const&>::value);
   STATIC_REQUIRE(gst::detail::is_view_storable<std::vector<int>>::value);
 
-  using array_lvalue = int (&)[3];
+  using array_lvalue = int(&)[3];
   STATIC_REQUIRE(gst::detail::is_view_storable<array_lvalue>::value);
 
   STATIC_REQUIRE(!gst::detail::is_view_storable<int>::value);
