@@ -317,10 +317,10 @@ throw: `iter_swap` (line 446), `operator==`/`!=` (348–355),
 
 ## Task 5: C++11 detection traits and category helpers
 
-- [ ] Priority: P0
-- [ ] Area: `include/zip_view.hpp` namespace `gst::detail`,
+- [x] Priority: P0
+- [x] Area: `include/zip_view.hpp` namespace `gst::detail`,
   new `tests/traits.cpp`
-- [ ] Preconditions: none
+- [x] Preconditions: none
 
 ### Description
 
@@ -400,16 +400,36 @@ code): `index_sequence`, `make_index_sequence`, `is_at_least_category`,
 
 9. Add `is_swappable_iter<Iter>`:
 
+   Detect `*std::declval<Iter&>()` first, then detect an ADL-enabled
+   `swap` on that dereferenced type. Do not put `std::iter_swap` in the
+   SFINAE operand: on libc++ its exception specification instantiates an
+   invalid `swap` expression and causes a hard error, while on libstdc++
+   in C++11 it is unconstrained and always evaluates to true.
+
    ```cpp
+   namespace swap_detail
+   {
+   using std::swap;
+
+   template <typename T>
+   auto is_swappable_test(int)
+     -> decltype(swap(std::declval<T>(), std::declval<T>()), std::true_type{});
+   template <typename T>
+   auto is_swappable_test(long) -> std::false_type;
+
+   template <typename T>
+   struct is_swappable : decltype(is_swappable_test<T>(0)) {};
+   } // namespace swap_detail
+
    template <typename, typename = void>
    struct is_swappable_iter : std::false_type {};
    template <typename I>
-   struct is_swappable_iter<I, void_t<decltype(std::iter_swap(
-       std::declval<I&>(), std::declval<I&>()))>> : std::true_type {};
+   struct is_swappable_iter<I, void_t<decltype(*std::declval<I&>())>>
+     : swap_detail::is_swappable<decltype(*std::declval<I&>())> {};
    ```
 
-   Note: `std::iter_swap` is C++11. `std::ranges::iter_swap` is C++20+;
-   do not reference it from the header.
+   Note: `std::ranges::iter_swap` is C++20+; do not reference it from
+   the header.
 
 10. C++11 hygiene rules for this file:
     - No `std::index_sequence`, `std::void_t`, `std::conjunction`,
@@ -427,9 +447,27 @@ code): `index_sequence`, `make_index_sequence`, `is_at_least_category`,
   - `is_sized_view<ref_view<std::forward_list<int>>>::value` is false.
   - `is_at_least_input<std::input_iterator_tag>::value` is true.
   - `is_at_least_forward<std::input_iterator_tag>::value` is false.
+  - `is_swappable_iter<int*>::value` is true;
+    `is_swappable_iter<std::vector<int>::const_iterator>::value` and a
+    custom non-swappable iterator are false.
+  - A `void_t` detection probe confirms `range_size` is disabled for
+    `std::forward_list<int>`.
 - Tag tests with `[traits]`.
 - C++11 smoke target still builds.
 - `[VBASE]`.
+
+### Completion
+
+- Validation: `[VBASE]` passed; `[traits]` 59 assertions in 8 cases;
+  ZipViewExamples and ZipViewCxx11Smoke built; smoke exited 0.
+- Gates: C++ APPROVED (round 2; round 1 blocker fixed by ADL-swap
+  detection), Clean Code APPROVED, QA APPROVED.
+- Accepted notes (non-blocking): add distinguishing tests for
+  `has_const_begin_end`, ADL-only swap, and non-movable rvalue;
+  `TEST_CASE` instead of `SCENARIO` in `tests/traits.cpp`; add rationale
+  comment to `swap_detail`; factor repeated `is_sized_view` expression;
+  include `<utility>` directly in `tests/traits.cpp`.
+- Advisory: laudse unavailable (subagent usage limit).
 
 ---
 

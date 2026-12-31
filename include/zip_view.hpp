@@ -50,11 +50,79 @@ template <std::size_t... Is>
 struct make_index_sequence<0, Is...> : index_sequence<Is...>
 {};
 
+template <typename...>
+struct make_void
+{
+  using type = void;
+};
+template <typename... Ts>
+using void_t = typename make_void<Ts...>::type;
+
+template <bool...>
+struct bool_pack
+{};
+template <bool... Bs>
+struct all_true : std::is_same<bool_pack<true, Bs...>, bool_pack<Bs..., true>>
+{};
+
+template <typename T, typename = void>
+struct has_begin_end : std::false_type
+{};
+template <typename T>
+struct has_begin_end<
+  T,
+  void_t<decltype(std::begin(std::declval<T&>())), decltype(std::end(std::declval<T&>()))>>
+  : std::true_type
+{};
+
+template <typename T, typename = void>
+struct has_const_begin_end : std::false_type
+{};
+template <typename T>
+struct has_const_begin_end<T,
+                           void_t<decltype(std::begin(std::declval<T const&>())),
+                                  decltype(std::end(std::declval<T const&>()))>> : std::true_type
+{};
+
+template <typename T, typename = void>
+struct has_member_size : std::false_type
+{};
+template <typename T>
+struct has_member_size<T, void_t<decltype(std::declval<T const&>().size())>> : std::true_type
+{};
+
+template <typename T>
+struct is_c_array : std::is_array<T>
+{};
+
+template <typename T, bool = std::is_lvalue_reference<T>::value>
+struct is_view_storable_impl;
+
+template <typename T>
+struct is_view_storable_impl<T, true> : has_begin_end<typename std::remove_reference<T>::type>
+{};
+template <typename T>
+struct is_view_storable_impl<T, false>
+  : std::integral_constant<bool,
+                           has_begin_end<typename std::decay<T>::type>::value &&
+                             std::is_move_constructible<typename std::decay<T>::type>::value>
+{};
+
+template <typename T>
+struct is_view_storable : is_view_storable_impl<T>
+{};
+
 template <typename Category, typename Target>
 struct is_at_least_category
 {
   static constexpr bool value = std::is_convertible<Category, Target>::value;
 };
+template <typename Category>
+struct is_at_least_input : is_at_least_category<Category, std::input_iterator_tag>
+{};
+template <typename Category>
+struct is_at_least_forward : is_at_least_category<Category, std::forward_iterator_tag>
+{};
 template <typename Category>
 struct is_at_least_bidirectional : is_at_least_category<Category, std::bidirectional_iterator_tag>
 {};
@@ -80,6 +148,8 @@ private:
   static constexpr bool rest_is_random_access = is_at_least_random_access<rest_category>::value;
   static constexpr bool iter_is_bidirectional = is_at_least_bidirectional<iter_category>::value;
   static constexpr bool rest_is_bidirectional = is_at_least_bidirectional<rest_category>::value;
+  static constexpr bool iter_is_forward       = is_at_least_forward<iter_category>::value;
+  static constexpr bool rest_is_forward       = is_at_least_forward<rest_category>::value;
 
 public:
   using type = typename std::conditional<
@@ -87,11 +157,69 @@ public:
     std::random_access_iterator_tag,
     typename std::conditional<iter_is_bidirectional && rest_is_bidirectional,
                               std::bidirectional_iterator_tag,
-                              std::forward_iterator_tag>::type>::type;
+                              typename std::conditional<iter_is_forward && rest_is_forward,
+                                                        std::forward_iterator_tag,
+                                                        std::input_iterator_tag>::type>::type>::
+    type;
 };
 
 template <typename... Iters>
 using zip_iterator_category = typename zip_iterator_category_impl<Iters...>::type;
+
+template <typename T, std::size_t N>
+auto range_size(T const (&)[N]) -> std::size_t
+{ return N; }
+
+template <typename T>
+auto range_size(T const& t) -> decltype(static_cast<std::size_t>(t.size()))
+{ return static_cast<std::size_t>(t.size()); }
+
+template <typename View, typename = void>
+struct is_sized_view : std::false_type
+{};
+template <typename View>
+struct is_sized_view<View, void_t<decltype(std::declval<View const&>().get())>>
+  : std::integral_constant<
+      bool,
+      is_c_array<
+        typename std::remove_reference<decltype(std::declval<View const&>().get())>::type>::value ||
+        has_member_size<
+          typename std::remove_reference<decltype(std::declval<View const&>().get())>::type>::value>
+{};
+
+template <typename View, typename = void>
+struct is_common_range : std::false_type
+{};
+template <typename View>
+struct is_common_range<
+  View,
+  void_t<decltype(std::begin(std::declval<View&>())), decltype(std::end(std::declval<View&>()))>>
+  : std::is_same<decltype(std::begin(std::declval<View&>())),
+                 decltype(std::end(std::declval<View&>()))>
+{};
+
+namespace swap_detail
+{
+using std::swap;
+
+template <typename T>
+auto is_swappable_test(int)
+  -> decltype(swap(std::declval<T>(), std::declval<T>()), std::true_type{});
+template <typename T>
+auto is_swappable_test(long) -> std::false_type;
+
+template <typename T>
+struct is_swappable : decltype(is_swappable_test<T>(0))
+{};
+} // namespace swap_detail
+
+template <typename, typename = void>
+struct is_swappable_iter : std::false_type
+{};
+template <typename I>
+struct is_swappable_iter<I, void_t<decltype(*std::declval<I&>())>>
+  : swap_detail::is_swappable<decltype(*std::declval<I&>())>
+{};
 
 template <typename Container>
 class ref_view
