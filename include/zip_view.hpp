@@ -894,11 +894,57 @@ public:
   }
 };
 
+class empty_zip_view
+{
+public:
+  using value_type = std::tuple<>;
+  using reference  = std::tuple<>;
+
+  class iterator
+  {
+  public:
+    using iterator_category = std::random_access_iterator_tag;
+    using value_type        = std::tuple<>;
+    using reference         = std::tuple<>;
+    using pointer           = void;
+    using difference_type   = std::ptrdiff_t;
+
+    auto operator*() const -> reference { return reference{}; }
+    auto operator++() -> iterator& { return *this; }
+    auto operator++(int) -> iterator { return *this; }
+    auto operator--() -> iterator& { return *this; }
+    auto operator--(int) -> iterator { return *this; }
+    auto operator+=(difference_type) -> iterator& { return *this; }
+    auto operator-=(difference_type) -> iterator& { return *this; }
+    auto operator+(difference_type) const -> iterator { return *this; }
+    auto operator-(difference_type) const -> iterator { return *this; }
+    auto operator-(iterator const&) const -> difference_type { return 0; }
+    auto operator[](difference_type) const -> reference { return reference{}; }
+
+    friend auto operator+(difference_type, iterator const& it) -> iterator { return it; }
+    friend auto operator==(iterator const&, iterator const&) -> bool { return true; }
+    friend auto operator!=(iterator const&, iterator const&) -> bool { return false; }
+    friend auto operator<(iterator const&, iterator const&) -> bool { return false; }
+    friend auto operator>(iterator const&, iterator const&) -> bool { return false; }
+    friend auto operator<=(iterator const&, iterator const&) -> bool { return true; }
+    friend auto operator>=(iterator const&, iterator const&) -> bool { return true; }
+  };
+
+  auto     begin() const -> iterator { return iterator{}; }
+  auto     end() const -> iterator { return iterator{}; }
+  auto     size() const -> std::size_t { return 0; }
+  auto     empty() const -> bool { return true; }
+  explicit operator bool() const { return false; }
+};
+
 namespace views
 {
+inline auto zip() -> empty_zip_view { return empty_zip_view(); }
+
 template <
   typename... Containers,
-  typename std::enable_if<detail::all_true<detail::is_view_storable<Containers>::value...>::value,
+  typename std::enable_if<(sizeof...(Containers) > 0) &&
+                            detail::all_true<detail::is_view_storable<Containers>::value...>::value,
                           int>::type = 0>
 auto zip(Containers&&... containers) noexcept(noexcept(
   zip_view<Containers&&...>(std::forward<Containers>(containers)...))) -> zip_view<Containers&&...>

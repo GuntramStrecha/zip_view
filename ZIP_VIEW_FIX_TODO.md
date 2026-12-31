@@ -834,9 +834,9 @@ instantiation for non-ranges. C++23 constrains it to viewable ranges.
 
 ## Task 8: Zero-argument `views::zip()` support
 
-- [ ] Priority: P0
-- [ ] Area: `include/zip_view.hpp`
-- [ ] Preconditions: Task 6
+- [x] Priority: P0
+- [x] Area: `include/zip_view.hpp`
+- [x] Preconditions: Task 6
 
 ### Description
 
@@ -896,6 +896,41 @@ templates assume at least one component.
     `std::ranges::views::zip()` semantically.
 - Smoke target.
 - `[VBASE]`.
+
+### Completion
+
+- Validation: Debug `cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug` configure and
+  build of `ZipViewTests`, `ZipViewExamples`, and `ZipViewCxx11Smoke` clean;
+  `ctest --test-dir build --output-on-failure` 2/2 passed; C++11 smoke exits 0;
+  focused `[empty]` 33 assertions in 1 test case; full suite 748 assertions in
+  121 test cases; strict C++11 `clang++`/`g++` syntax checks on
+  `tests/cxx11_smoke.cpp` clean; strict Clang 23 `-Weverything` on
+  `tests/empty.cpp` without `-Wno-unsafe-buffer-usage` clean; changed lines
+  clang-format clean and `git diff --check` clean; QA probes verified
+  `std::ranges` parity, iterator concepts, trivial special members, nested
+  zero-argument zips, and clear `views::zip<>()` overload failure.
+- Gates: laudse advisory `Minimal. Ship.` after removing redundant explicit
+  `= default` special members; cpp-reviewer round 1 approved with minor
+  hardening (zero-argument overload constraint, concept assertions, README
+  wording) applied, round 2 `APPROVED` with no findings; clean-code-reviewer
+  `APPROVED` with accepted Low notes; qa-engineer `APPROVED` with non-blocking
+  notes.
+- Accepted notes (non-blocking): Clean Code Low notes — add a rationale comment
+  above the always-equal relational operators, consider extra `STATIC_REQUIRE`
+  signature checks alongside tautological runtime no-op assertions, remove the
+  duplicate `REQUIRE(it == z.end())`, and optionally add a negative detection
+  test for `views::zip<>()`. QA non-blocking notes — extend semantic parity
+  checks (`std::ranges::equal/distance/size/empty/copy`), static checks for
+  return types/trivial special members/negative `zip<>()`, Clang 23-only
+  `-Wlifetime-safety-intra-tu-suggestions` on header `operator++`/`operator--`
+  when templates are instantiated (pre-existing warning family, not emitted by
+  CI Clang), README could note `empty_zip_view` is not a full C++23 `view`,
+  and `views::zip()` could optionally be `noexcept`.
+- Advisory: laudse round 1 `Simplify` removed the five redundant explicit
+  `= default` iterator special members (implicit defaults remain trivial);
+  relational operators were kept because they make the random-access iterator
+  category honest and match Task 8 validation. Re-review reported net
+  `-0 lines possible`.
 
 ---
 

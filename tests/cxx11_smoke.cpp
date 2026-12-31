@@ -273,6 +273,15 @@ static void smoke_assign_through_reference()
   SMOKE_CHECK(b[0] == 8);
 }
 
+static void smoke_empty_zip()
+{
+  auto z = gst::ranges::views::zip();
+  SMOKE_CHECK(z.empty());
+  SMOKE_CHECK(z.size() == 0);
+  SMOKE_CHECK(z.begin() == z.end());
+  SMOKE_CHECK(!static_cast<bool>(z));
+}
+
 int main()
 {
   smoke_lvalue_vector_zip();
@@ -286,5 +295,6 @@ int main()
   smoke_back_random_access();
   smoke_subscript_random_access();
   smoke_assign_through_reference();
+  smoke_empty_zip();
   return 0;
 }

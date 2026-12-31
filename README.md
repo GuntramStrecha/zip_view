@@ -24,6 +24,11 @@ C++-11 implementation of std::ranges::zip_view and std::ranges::views::zip
   `common_range` for `zip(vector, list)`).
 - `std::list` zips keep `size()` because `std::list::size()` is O(1) since C++11.
   Only `std::forward_list` (and other non-sized ranges) loses `size()`.
+- Zero-argument `views::zip()` returns `empty_zip_view`, an always-empty view with
+  a bespoke random-access iterator whose `reference` is a prvalue `std::tuple<>`.
+  This is behaviorally equivalent to C++23 `views::zip()` for empty range checks,
+  though its iterator and reference representations differ from `std::tuple<>*`
+  and `std::tuple<>&`.
 
 ## Examples
 
