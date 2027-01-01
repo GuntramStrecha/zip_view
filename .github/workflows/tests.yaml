@@ -110,3 +110,24 @@ jobs:
       with:
         name: coverage-report
         path: ${{ steps.strings.outputs.build-output-dir }}/coverage.html
+
+  sanitizers:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Configure CMake
+      run: >
+        cmake -S . -B build
+        -DCMAKE_BUILD_TYPE=Debug
+        -DENABLE_SANITIZERS=ON
+        -DZIP_VIEW_BUILD_BENCHMARKS=OFF
+
+    - name: Build
+      run: cmake --build build --target ZipViewTests ZipViewCxx11Smoke --parallel
+
+    - name: Test
+      env:
+        UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      run: ctest --test-dir build --output-on-failure

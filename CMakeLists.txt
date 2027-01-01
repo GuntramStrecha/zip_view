@@ -30,6 +30,9 @@ include_directories(${CMAKE_SOURCE_DIR}/include)
 option(ZIP_VIEW_BUILD_TESTS "Build zip_view tests" ON)
 option(ZIP_VIEW_BUILD_EXAMPLES "Build zip_view examples" ON)
 option(ZIP_VIEW_BUILD_BENCHMARKS "Build zip_view benchmarks" OFF)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  option(ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+endif()
 
 # Add subdirectories
 if(ZIP_VIEW_BUILD_TESTS)
@@ -57,9 +60,15 @@ if(CLANG_FORMAT_EXE)
   )
 endif()
 
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    option(ENABLE_SANITIZERS "Enable sanitizers" OFF)
-    if(ENABLE_SANITIZERS)
-        add_compile_options(-fsanitize=address,undefined)
+# Apply sanitizer flags to our own targets only, so the flags reach both
+# compilation and linking and third-party FetchContent targets stay untouched.
+if(ENABLE_SANITIZERS AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
+  foreach(ZIP_VIEW_SANITIZER_TARGET IN ITEMS ZipViewTests ZipViewExamples ZipViewBenchmark)
+    if(TARGET ${ZIP_VIEW_SANITIZER_TARGET})
+      target_compile_options(${ZIP_VIEW_SANITIZER_TARGET} PRIVATE
+        -fsanitize=address,undefined -fno-omit-frame-pointer)
+      target_link_options(${ZIP_VIEW_SANITIZER_TARGET} PRIVATE
+        -fsanitize=address,undefined)
     endif()
+  endforeach()
 endif()

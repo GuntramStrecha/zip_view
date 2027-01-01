@@ -2348,9 +2348,9 @@ manual reconfigure.
 
 ## Task 27: Fix sanitizer link flags and add a CI sanitizer job
 
-- [ ] Priority: P2
-- [ ] Area: `CMakeLists.txt`, `.github/workflows/tests.yaml`
-- [ ] Preconditions: none
+- [x] Priority: P2
+- [x] Area: `CMakeLists.txt`, `.github/workflows/tests.yaml`
+- [x] Preconditions: none
 
 ### Description
 
@@ -2396,6 +2396,77 @@ google-benchmark) and can break their builds.
 
 - Local sanitizer build and test pass.
 - CI job is green on the next PR.
+
+### Completion
+
+- `CMakeLists.txt`: `option(ENABLE_SANITIZERS ...)` moved into the
+  "Build options" block (still inside the `GNU|Clang` guard). The old
+  global `add_compile_options(-fsanitize=address,undefined)` is
+  replaced by a target-scoped block at the end of the file:
+
+  ```cmake
+  if(ENABLE_SANITIZERS AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
+    foreach(ZIP_VIEW_SANITIZER_TARGET IN ITEMS ZipViewTests ZipViewExamples ZipViewBenchmark)
+      if(TARGET ${ZIP_VIEW_SANITIZER_TARGET})
+        target_compile_options(${ZIP_VIEW_SANITIZER_TARGET} PRIVATE
+          -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${ZIP_VIEW_SANITIZER_TARGET} PRIVATE
+          -fsanitize=address,undefined)
+      endif()
+    endforeach()
+  endif()
+  ```
+
+  Flags now reach both compile and link of the project's own targets
+  only, and the `if(TARGET ...)` guards handle any Task 24 combination.
+- `.github/workflows/tests.yaml`: added a `sanitizers` job
+  (`ubuntu-latest`, `actions/checkout@v4`) that configures with
+  `-DCMAKE_BUILD_TYPE=Debug -DENABLE_SANITIZERS=ON
+  -DZIP_VIEW_BUILD_BENCHMARKS=OFF`, builds
+  `ZipViewTests ZipViewCxx11Smoke`, and runs `ctest` with
+  `UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1`.
+- Discovery: the previous `add_compile_options` block sat after all
+  `add_subdirectory` calls, so `-DENABLE_SANITIZERS=ON` produced zero
+  `fsanitize` occurrences in any `flags.make`/`link.txt`. The old
+  option was a complete no-op rather than a leak to FetchContent
+  targets; the plan's "leaks flags" wording is inaccurate. The new
+  code fixes the no-op and keeps third-party targets clean.
+- Validation: sanitizer Debug build configures and builds rc=0;
+  `fsanitize` appears only in `ZipViewTests`/`ZipViewExamples`
+  `flags.make`/`link.txt` (and `ZipViewBenchmark` when enabled), with
+  zero hits under `_deps/` (Catch2, Google Benchmark). Under
+  `UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1`, ctest passed
+  2/2, the full suite passed 871 assertions in 133 cases, examples
+  exited 0, and there were zero sanitizer reports.
+  `-DENABLE_SANITIZERS=OFF` produces zero `fsanitize` lines and passes
+  ctest 2/2. All subprojects `OFF` with sanitizers `ON` configures
+  cleanly. The workflow YAML parses; jobs are `build` and
+  `sanitizers`. A UB probe confirms the job fails on ASan errors
+  (exit 134) and on UBSan UB with `halt_on_error=1` (without it, UBSan
+  exits 0).
+- Gates: laudse `Minimal. Ship.`; C++ gate skipped (only
+  `CMakeLists.txt` and a workflow file changed, no C++ source or
+  header); clean-code `APPROVED`; QA `APPROVED`.
+- Accepted notes: the `sanitizers` job's Build step also builds
+  `ZipViewCxx11Smoke` (required, since ctest registers it and would
+  fail on a missing executable), and its Test step sets
+  `UBSAN_OPTIONS` (required, since UBSan exits 0 by default);
+  `ZipViewCxx11Smoke` is intentionally not instrumented because the
+  plan names only `ZipViewTests`/examples/benchmarks; the root-level
+  target list and the `option()` placement inside the compiler guard
+  are kept as the plan prescribes; the CI job's style differs from
+  the sibling `build` job (hardcoded `build`, no `--config`, `env:`
+  before `run:`) but is equivalent on a single-config Linux
+  generator. Optional hardening not taken: `-fno-sanitize-recover=all`
+  and `ASAN_OPTIONS`. macOS has no LeakSanitizer and local GCC 15
+  sanitizer binaries hang at startup even for a trivial program, so
+  Linux LSan and the GCC runtime are unverified locally; MSVC,
+  GitHub Actions execution, and GitLab CI (none configured) were not
+  run locally; `benchmarks/nest.cpp:337` is pre-existing and
+  unreachable from the new job.
+- Advisory: laudse endorsed the `foreach` loop, the `UBSAN_OPTIONS`
+  env, the added `ZipViewCxx11Smoke` build target, the compiler-ID
+  guard, and keeping the job separate from the `build` matrix.
 
 ---
 
