@@ -13,6 +13,7 @@
 
 #include "zip_view.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdlib>
@@ -273,6 +274,58 @@ static void smoke_assign_through_reference()
   SMOKE_CHECK(b[0] == 8);
 }
 
+struct smoke_proxy_less
+{
+  template <typename A, typename B>
+  bool operator()(A const& a, B const& b) const
+  { return std::get<1>(a) < std::get<1>(b); }
+};
+
+// Proxy assignment and classic std::sort over vector<bool> components in C++11.
+static void smoke_proxy_vector_bool()
+{
+  std::vector<bool> flags  = {false, true, false};
+  std::vector<int>  values = {3, 1, 2};
+
+  auto z      = gst::ranges::views::zip(flags, values);
+  auto first  = z.begin();
+  auto second = first + 1;
+
+  *first = *second;
+  SMOKE_CHECK(flags[0]);
+  SMOKE_CHECK(values[0] == 1);
+
+  *first = std::make_tuple(false, 42);
+  SMOKE_CHECK(!flags[0]);
+  SMOKE_CHECK(values[0] == 42);
+
+  std::get<0>(*second) = false;
+  SMOKE_CHECK(!flags[1]);
+
+  std::vector<bool> sort_flags  = {false, true, false};
+  std::vector<int>  sort_values = {3, 1, 2};
+  auto              zs          = gst::ranges::views::zip(sort_flags, sort_values);
+
+  std::sort(zs.begin(), zs.end(), smoke_proxy_less{});
+  SMOKE_CHECK(sort_flags[0]);
+  SMOKE_CHECK(!sort_flags[1]);
+  SMOKE_CHECK(!sort_flags[2]);
+  SMOKE_CHECK(sort_values[0] == 1);
+  SMOKE_CHECK(sort_values[1] == 2);
+  SMOKE_CHECK(sort_values[2] == 3);
+
+  std::vector<bool> swap_flags  = {false, true};
+  std::vector<int>  swap_values = {1, 2};
+  auto              zw          = gst::ranges::views::zip(swap_flags, swap_values);
+
+  using std::swap;
+  swap(*zw.begin(), *(zw.begin() + 1));
+  SMOKE_CHECK(swap_flags[0]);
+  SMOKE_CHECK(!swap_flags[1]);
+  SMOKE_CHECK(swap_values[0] == 2);
+  SMOKE_CHECK(swap_values[1] == 1);
+}
+
 static void smoke_empty_zip()
 {
   auto z = gst::ranges::views::zip();
@@ -295,6 +348,7 @@ int main()
   smoke_back_random_access();
   smoke_subscript_random_access();
   smoke_assign_through_reference();
+  smoke_proxy_vector_bool();
   smoke_empty_zip();
   return 0;
 }

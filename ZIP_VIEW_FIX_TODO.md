@@ -1567,10 +1567,10 @@ mutable-only ranges.
 
 ## Task 18: Proxy reference type for classic `std::sort` support
 
-- [ ] Priority: P0
-- [ ] Area: `include/zip_view.hpp` (new `detail::zip_reference`),
+- [x] Priority: P0
+- [x] Area: `include/zip_view.hpp` (new `detail::zip_reference`),
   `tests/proxy.cpp` (new)
-- [ ] Preconditions: Task 6
+- [x] Preconditions: Task 6
 
 ### Description
 
@@ -1667,6 +1667,68 @@ are the actual component reference types, e.g. `int&`, `std::string&`,
     `auto& [a, b] = *it;` work as expected.
 - `[algorithms]` filter still passes.
 - `[VBASE]`.
+
+### Completion
+
+- Implementation (`include/zip_view.hpp`): added `detail::zip_reference<Refs...>`
+  publicly inheriting `std::tuple<Refs...>` with inherited tuple constructors,
+  componentwise write-through assignment (`assign_from` uses a non-const view of
+  the temporary proxy so `std::vector<bool>::reference` writes work pre-C++23),
+  componentwise friend `swap`, and element-assignability-gated templated tuple
+  assignment operators (implicit copy/move assignment is conditionally deleted
+  through the tuple base). Specialized `std::tuple_size` and
+  `std::tuple_element` for `detail::zip_reference`; added C++23+ only
+  `std::basic_common_reference` specializations for proxy/tuple/proxy pairs
+  (guarded with `> 202002L`, deliberately not C++20, because enabling them there
+  makes `std::indirectly_readable`/`input_range`/`ranges::equal` reject
+  `zip_view`). Routed `zip_iter_reference` through `zip_reference`; `iter_move`,
+  `iter_swap`, and `empty_zip_view` unchanged.
+- Tests: new `tests/proxy.cpp` (`[proxy]`) covers `std::sort`,
+  `std::stable_sort`, `std::iter_swap`, `std::swap` on proxies, `vector<bool>`
+  element and whole-tuple assignment, structured bindings (`auto [a, b]`,
+  `auto&& [a, b]`, named-lvalue `auto& [a, b]`), and C++23-gated
+  `indirectly_writable`/`sortable` concept checks (mutable positive, const and
+  owning-rvalue const_iterator negative). `tests/cxx11_smoke.cpp` gained a C++11
+  `vector<bool>` proxy scenario covering copy assignment, whole-tuple
+  assignment, `std::get` element assignment, classic `std::sort` with a functor,
+  and ADL `swap`.
+- Validation: Debug configure/build of `ZipViewTests`, `ZipViewExamples`, and
+  `ZipViewCxx11Smoke` clean; ctest passes 2/2; focused `[proxy]` passes 36
+  assertions in 1 test case; `[algorithms]` passes 204 assertions in 47 test
+  cases; full suite passes 831 assertions in 131 test cases; C++11 smoke and
+  examples exit 0; strict clang++/g++ C++11 checks on `tests/cxx11_smoke.cpp`
+  pass; strict Clang 23.1.8 `-Weverything` passes on `tests/proxy.cpp` with
+  baseline suppressions and without `-Wno-unsafe-buffer-usage`; C++20 guard
+  probe passes on clang++ and g++; C++23 parity probe matches
+  `std::ranges::zip_view` concept results; changed lines are clang-format clean
+  and `git diff --check` is clean.
+- Gates: laudse advisory `Minimal. Ship.` after one mechanical simplification
+  round (non-const assignment operators delegate to const overloads);
+  cpp-reviewer `APPROVED` after fixing a blocking C++20 guard regression;
+  clean-code-reviewer `APPROVED` after adding the guard rationale comment and
+  clarifying comments; qa-engineer `APPROVED` after fixing its two blocking
+  findings (pre-C++23 `vector<bool>` proxy assignment; false
+  `indirectly_writable`/`sortable` for const-element zips).
+- Accepted notes (non-blocking): plan validation's literal
+  `auto& [a, b] = *it;` cannot bind a non-const lvalue reference to the prvalue
+  proxy (C++23 `std::views::zip` rejects the same form); tests cover the valid
+  `auto`, `auto&&`, and named-lvalue forms. In C++23 `*it = std::pair<int,
+  int>{...}` is rejected because proxy `operator=` hides the tuple base's pair
+  assignment; `std::views::zip` accepts it (plan only requires value-tuple
+  assignment). `std::basic_common_reference` arity mismatch hard-errors
+  instead of SFINAE-removing. Declared `operator=`/friend `swap` remain
+  unconstrained so `std::swappable<zip_reference<const int&, const int&>>` is
+  true even though `sortable<const_iterator>` is correctly false. C++20 probe
+  is not a permanent CI target. MSVC and GitLab CI are unverified locally
+  (GitHub origin only, no `.gitlab-ci.yml`/`glab`). Optional aliases/renames not
+  applied (`assignable_if`, `v` -> `value`), and minor comment/wording nits
+  recorded.
+- Advisory: laudse round 1 only requested delegating non-const `operator=` to
+  the const overloads (applied); swap_impl kept because it needs the index
+  sequence; const-qualified assignment and `basic_common_reference`
+  specializations justified for ranges interoperability; the
+  `std::pair` assignment gap and basic_common_reference arity hard-error are
+  noted above.
 
 ---
 

@@ -360,6 +360,123 @@ using zip_iter_value_type = typename zip_iter_value_type_impl<
   IterTuple,
   typename make_index_sequence<std::tuple_size<IterTuple>::value>::type>::type;
 
+template <typename RefsTuple, typename Source, typename Seq>
+struct zip_reference_assignable_impl;
+
+template <typename RefsTuple, typename Source, std::size_t... Is>
+struct zip_reference_assignable_impl<RefsTuple, Source, index_sequence<Is...>>
+  : all_true<std::is_assignable<
+      typename std::add_lvalue_reference<typename std::tuple_element<Is, RefsTuple>::type>::type,
+      decltype(std::get<Is>(std::declval<Source>()))>::value...>
+{};
+
+template <typename RefsTuple, typename Source>
+struct zip_reference_assignable
+  : zip_reference_assignable_impl<
+      RefsTuple,
+      Source,
+      typename make_index_sequence<std::tuple_size<RefsTuple>::value>::type>
+{};
+
+template <bool SameArity, typename RefsTuple, typename Source>
+struct zip_reference_assignable_if : std::false_type
+{};
+
+template <typename RefsTuple, typename Source>
+struct zip_reference_assignable_if<true, RefsTuple, Source>
+  : zip_reference_assignable<RefsTuple, Source>
+{};
+
+// Proxy reference returned by zip iterators. Publicly inherits std::tuple so
+// std::get<N>(*it) keeps working and value conversion stays implicit. The
+// assignment operators make assigning through a prvalue proxy portable for
+// algorithms such as std::sort.
+template <typename... Refs>
+class zip_reference : public std::tuple<Refs...>
+{
+private:
+  using base_type = std::tuple<Refs...>;
+
+  // Write through a non-const view: a const tuple yields
+  // const vector<bool>::reference&, whose assignment is non-const before C++23.
+  // Safe because operator* returns a temporary proxy, never a truly const object.
+  template <typename OtherTuple, std::size_t... Is>
+  auto assign_from(OtherTuple&& other, index_sequence<Is...>) const -> void
+  {
+    zip_reference& self = const_cast<zip_reference&>(*this);
+    static_cast<void>(std::initializer_list<int>{
+      (std::get<Is>(self) = std::get<Is>(std::forward<OtherTuple>(other)), 0)...});
+  }
+
+  template <std::size_t... Is>
+  static auto swap_impl(zip_reference& a, zip_reference& b, index_sequence<Is...>) -> void
+  {
+    using std::swap;
+    static_cast<void>(std::initializer_list<int>{(swap(std::get<Is>(a), std::get<Is>(b)), 0)...});
+  }
+
+public:
+  using std::tuple<Refs...>::tuple;
+
+  // Copy/move assignments are implicit and deleted through the tuple base when
+  // a component is not assignable (for example const references).
+
+  // Non-const overloads keep the natural zip_reference& return so
+  // assignable_from<zip_reference&, ...> holds; bodies delegate to const.
+  template <typename... UTypes,
+            typename std::enable_if<
+              detail::zip_reference_assignable_if<sizeof...(UTypes) == sizeof...(Refs),
+                                                  base_type,
+                                                  std::tuple<UTypes...> const&>::value,
+              int>::type = 0>
+  zip_reference& operator=(std::tuple<UTypes...> const& value)
+  {
+    static_cast<const zip_reference&>(*this) = value;
+    return *this;
+  }
+
+  template <typename... UTypes,
+            typename std::enable_if<
+              detail::zip_reference_assignable_if<sizeof...(UTypes) == sizeof...(Refs),
+                                                  base_type,
+                                                  std::tuple<UTypes...>&&>::value,
+              int>::type = 0>
+  zip_reference& operator=(std::tuple<UTypes...>&& value)
+  {
+    static_cast<const zip_reference&>(*this) = std::move(value);
+    return *this;
+  }
+
+  // Const-qualified assignment still writes through the reference elements.
+  // C++23 indirectly_writable assigns via const_cast<const iter_reference_t<Out>&&>(*o).
+  template <typename... UTypes,
+            typename std::enable_if<
+              detail::zip_reference_assignable_if<sizeof...(UTypes) == sizeof...(Refs),
+                                                  base_type,
+                                                  std::tuple<UTypes...> const&>::value,
+              int>::type = 0>
+  const zip_reference& operator=(std::tuple<UTypes...> const& value) const
+  {
+    assign_from(value, make_index_sequence<sizeof...(Refs)>{});
+    return *this;
+  }
+
+  template <typename... UTypes,
+            typename std::enable_if<
+              detail::zip_reference_assignable_if<sizeof...(UTypes) == sizeof...(Refs),
+                                                  base_type,
+                                                  std::tuple<UTypes...>&&>::value,
+              int>::type = 0>
+  const zip_reference& operator=(std::tuple<UTypes...>&& value) const
+  {
+    assign_from(std::move(value), make_index_sequence<sizeof...(Refs)>{});
+    return *this;
+  }
+
+  friend auto swap(zip_reference a, zip_reference b) -> void
+  { swap_impl(a, b, make_index_sequence<sizeof...(Refs)>{}); }
+};
+
 template <typename IterTuple, typename Seq>
 struct zip_iter_reference_impl;
 
@@ -367,7 +484,7 @@ template <typename IterTuple, std::size_t... Is>
 struct zip_iter_reference_impl<IterTuple, index_sequence<Is...>>
 {
   using type =
-    std::tuple<decltype(*std::declval<typename std::tuple_element<Is, IterTuple>::type&>())...>;
+    zip_reference<decltype(*std::declval<typename std::tuple_element<Is, IterTuple>::type&>())...>;
 };
 
 template <typename IterTuple>
@@ -1061,5 +1178,62 @@ auto zip(Containers&&... containers) noexcept(noexcept(
 } // namespace views
 } // namespace ranges
 } // namespace gst
+
+namespace std
+{
+template <typename... Refs>
+struct tuple_size<gst::detail::zip_reference<Refs...>>
+  : std::integral_constant<std::size_t, sizeof...(Refs)>
+{};
+
+template <std::size_t I, typename... Refs>
+struct tuple_element<I, gst::detail::zip_reference<Refs...>>
+{
+  using type = typename std::tuple_element<I, std::tuple<Refs...>>::type;
+};
+
+// Common reference for proxies, needed by nested zips and
+// common_reference_with. Deliberately NOT enabled for C++20: with these
+// present, std::indirectly_readable / input_range / ranges::equal reject
+// zip_view there (checked on libstdc++ and libc++), so the guard is >,
+// not >=. Only C++23+ needs them.
+#if __cplusplus > 202002L || (defined(_MSVC_LANG) && _MSVC_LANG > 202002L)
+template <typename... Refs,
+          typename... UTypes,
+          template <typename> class TQual,
+          template <typename> class UQual>
+struct basic_common_reference<gst::detail::zip_reference<Refs...>,
+                              std::tuple<UTypes...>,
+                              TQual,
+                              UQual>
+{
+  using type = std::tuple<std::common_reference_t<TQual<Refs>, UQual<UTypes>>...>;
+};
+
+template <typename... UTypes,
+          typename... Refs,
+          template <typename> class TQual,
+          template <typename> class UQual>
+struct basic_common_reference<std::tuple<UTypes...>,
+                              gst::detail::zip_reference<Refs...>,
+                              TQual,
+                              UQual>
+{
+  using type = std::tuple<std::common_reference_t<TQual<UTypes>, UQual<Refs>>...>;
+};
+
+template <typename... Refs1,
+          typename... Refs2,
+          template <typename> class TQual,
+          template <typename> class UQual>
+struct basic_common_reference<gst::detail::zip_reference<Refs1...>,
+                              gst::detail::zip_reference<Refs2...>,
+                              TQual,
+                              UQual>
+{
+  using type = std::tuple<std::common_reference_t<TQual<Refs1>, UQual<Refs2>>...>;
+};
+#endif
+} // namespace std
 
 #endif // GST_ZIP_VIEW_HPP
