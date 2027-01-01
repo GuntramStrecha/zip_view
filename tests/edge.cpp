@@ -126,10 +126,6 @@ SCENARIO("Testing gst::ranges::zip_view with edge scenarios", "[edge]")
 
     THEN("The zip_view should be empty") { REQUIRE(gst_zipped.empty()); }
     THEN("The size should be equal") { REQUIRE(gst_zipped.size() == std_zipped.size()); }
-    THEN("The sizes of the whole instances should be equal")
-    {
-      REQUIRE(sizeof(gst_zipped) == sizeof(std_zipped));
-    }
   }
 
   GIVEN("Single element containers")
@@ -143,10 +139,6 @@ SCENARIO("Testing gst::ranges::zip_view with edge scenarios", "[edge]")
 
     THEN("The zip_view should not be empty") { REQUIRE_FALSE(gst_zipped.empty()); }
     THEN("The size should be equal") { REQUIRE(gst_zipped.size() == std_zipped.size()); }
-    THEN("The sizes of the whole instances should be equal")
-    {
-      REQUIRE(sizeof(gst_zipped) == sizeof(std_zipped));
-    }
     THEN("The front element should be the only elements of each container")
     {
       auto gst_front = gst_zipped.front();
@@ -166,10 +158,6 @@ SCENARIO("Testing gst::ranges::zip_view with edge scenarios", "[edge]")
 
     THEN("The zip_view should not be empty") { REQUIRE_FALSE(gst_zipped.empty()); }
     THEN("The size should be equal") { REQUIRE(gst_zipped.size() == std_zipped.size()); }
-    THEN("The sizes of the whole instances should be equal")
-    {
-      REQUIRE(sizeof(gst_zipped) == sizeof(std_zipped));
-    }
     THEN("The elements should match the corresponding elements of each container")
     {
       auto gst_elem = *std::next(gst_zipped.begin(), 1);
@@ -188,10 +176,6 @@ SCENARIO("Testing gst::ranges::zip_view with edge scenarios", "[edge]")
 
     THEN("The zip_view should not be empty") { REQUIRE_FALSE(gst_zipped.empty()); }
     THEN("The size should be equal") { REQUIRE(gst_zipped.size() == std_zipped.size()); }
-    THEN("The sizes of the whole instances should be equal")
-    {
-      REQUIRE(sizeof(gst_zipped) == sizeof(std_zipped));
-    }
     THEN("The elements should match the corresponding elements of each container")
     {
       auto gst_elem = *std::next(gst_zipped.begin(), 1);
@@ -223,10 +207,6 @@ SCENARIO("Testing gst::ranges::zip_view with edge scenarios", "[edge]")
 
     THEN("The zip_view should not be empty") { REQUIRE_FALSE(gst_zipped.empty()); }
     THEN("The size should be equal") { REQUIRE(gst_zipped.size() == std_zipped.size()); }
-    THEN("The sizes of the whole instances should be equal")
-    {
-      REQUIRE(sizeof(gst_zipped) == sizeof(std_zipped));
-    }
     THEN("The elements should match the corresponding elements of each container")
     {
       auto gst_elem = *std::next(gst_zipped.begin(), 1);

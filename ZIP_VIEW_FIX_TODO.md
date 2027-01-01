@@ -1991,10 +1991,10 @@ comments. Comments do not prevent regressions.
 
 ## Task 22: Remove `sizeof(gst_zipped) == sizeof(std_zipped)` assertions
 
-- [ ] Priority: P2
-- [ ] Area: `tests/edge.cpp` (lines around 33–36, 50–53, 73–76,
+- [x] Priority: P2
+- [x] Area: `tests/edge.cpp` (lines around 33–36, 50–53, 73–76,
   95–98, 130–133)
-- [ ] Preconditions: none
+- [x] Preconditions: none
 
 ### Description
 
@@ -2012,6 +2012,47 @@ implementations and debug builds.
 ### Validation
 
 - `[VBASE]`.
+
+### Completion
+
+- Validation: Debug build of ZipViewTests, ZipViewExamples, and
+  ZipViewCxx11Smoke clean; ctest passes 2/2; `[edge]` passes 89
+  assertions in 10 test cases (down from 94 after deleting the five size
+  assertions); `[const_correctness]` passes 33 assertions in 3 test
+  cases; full suite passes 866 assertions in 133 test cases (down from
+  871); ZipViewCxx11Smoke and ZipViewExamples exit 0; strict C++11
+  clang++/g++ checks on `tests/cxx11_smoke.cpp` pass; strict Clang 23
+  `-Weverything` passes on `tests/edge.cpp` with baseline suppressions
+  and without `-Wno-unsafe-buffer-usage`; `git diff --cached --check`
+  and `git clang-format --diff --staged` are clean; no instance-size
+  `sizeof` assertions remain on zipped views anywhere in the repo.
+- Implementation: deleted the five `THEN("The sizes of the whole
+  instances should be equal")` blocks containing
+  `REQUIRE(sizeof(gst_zipped) == sizeof(std_zipped))` in
+  `tests/edge.cpp` (plan wording said `STATIC_REQUIRE` and listed stale
+  line hints; actual assertions were runtime `REQUIRE` in `THEN`
+  blocks). No replacements were added because each surrounding `GIVEN`
+  already checks `empty()`/`size()` parity against
+  `std::ranges::views::zip` and element/front parity; iteration parity
+  is covered by existing tests elsewhere in the suite.
+- Gates: laudse advisory `Minimal. Ship.`; cpp-reviewer `APPROVED`
+  (non-blocking nits on optional explicit empty-range `begin() == end()`
+  check and plan wording); clean-code-reviewer `APPROVED` (no Critical/
+  High/Medium; optional Low notes); qa-engineer `APPROVED` with no
+  blocking findings.
+- Accepted notes (non-blocking): plan hint text says `STATIC_REQUIRE`
+  and stale line ranges while the removed assertions were runtime
+  `REQUIRE`s in `THEN` blocks; no replacements needed because semantic
+  checks already cover empty/size/iteration behavior; optional
+  per-`GIVEN` explicit empty-range `begin() == end()` parity assertion
+  not added (covered suite-wide); `std_zipped` remains used for size
+  parity so no unused-variable exposure; MSVC and GitLab CI cannot be
+  verified locally (GitHub-only origin, no `.gitlab-ci.yml`/`glab`);
+  `[VBASE]` is shorthand for configure/build/ctest/examples/smoke.
+- Advisory: laudse reported a pure deletion of non-guaranteed layout
+  checks, surrounding semantic checks cover behavior, no replacements
+  added per Step 2, and no other size-equality assertions remain
+  repo-wide.
 
 ---
 
