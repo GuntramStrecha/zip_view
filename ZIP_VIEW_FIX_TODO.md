@@ -1414,7 +1414,8 @@ and `std::is_copy_constructible` results.
   the five explicit `= default` `zip_view` special members was deferred to
   preserve Task 16's prescribed form; strict Clang 23 evidence requires
   existing baseline suppressions; the pre-existing
-  `benchmarks/nest.cpp:337` compile failure is unrelated; Task 16 Steps
+  `benchmarks/nest.cpp:337` compile failure is unrelated (corrected: it
+  was a regression introduced by Phase 6, fixed in Task 33); Task 16 Steps
   1-3 were applied early in Task 15 to make the owning zip trait truthful,
   and Task 16's move-only-container validation and plan bookkeeping remain
   open.
@@ -2183,7 +2184,8 @@ Google Benchmark, even for test-only builds. This slows CI.
   all other benchmark translation units and then fails at the pre-existing
   `benchmarks/nest.cpp:337` nested-zip `operator[]` error, which is
   byte-identical to HEAD, documented in the Task 16 notes, and unrelated to
-  this change. `git diff --cached --check` is clean and formatting is
+  this change (corrected: this was a regression introduced by Phase 6,
+  fixed in Task 33). `git diff --cached --check` is clean and formatting is
   unchanged.
 - Gates: laudse advisory `Minimal. Ship.`; C++ gate skipped because no C++
   source or header changed (only `CMakeLists.txt`, `README.md`, and
@@ -2192,7 +2194,8 @@ Google Benchmark, even for test-only builds. This slows CI.
   findings.
 - Accepted notes (non-blocking): the pre-existing `benchmarks/nest.cpp:337`
   compile failure prevents the benchmark target from fully building and is
-  left for its own task; the benchmark workflow could also pass
+  left for its own task (corrected: regression introduced by Phase 6,
+  fixed in Task 33); the benchmark workflow could also pass
   `-DZIP_VIEW_BUILD_TESTS=OFF -DZIP_VIEW_BUILD_EXAMPLES=OFF` to avoid
   fetching Catch2 (step 4 only required the benchmarks flag); the README
   options section repeats default markers and its local benchmark recipe
@@ -2325,7 +2328,8 @@ manual reconfigure.
   `-DZIP_VIEW_BUILD_BENCHMARKS=ON -DZIP_VIEW_BUILD_TESTS=OFF
   -DZIP_VIEW_BUILD_EXAMPLES=OFF` configures rc=0, compiles 5 benchmark
   objects, and stops only at the pre-existing `benchmarks/nest.cpp:337`
-  error, which reproduces unchanged at HEAD without this change.
+  error, which reproduces unchanged at HEAD without this change
+  (corrected: regression introduced by Phase 6, fixed in Task 33).
   Coverage build (`-DCODE_COVERAGE=ON`) still configures, builds and
   runs. Strict C++11 syntax checks of `tests/cxx11_smoke.cpp` pass with
   `/usr/bin/c++` and `g++` (`-Wall -Wextra -Werror`).
@@ -2337,7 +2341,8 @@ manual reconfigure.
   optional "add new test files here" comment was not added; the root
   `CMakeLists.txt:47` `file(GLOB_RECURSE ...)` for the `clang-format`
   target is outside Task 26's area and left as-is; the
-  `benchmarks/nest.cpp:337` failure is pre-existing and unrelated;
+  `benchmarks/nest.cpp:337` failure is pre-existing and unrelated
+  (corrected: regression introduced by Phase 6, fixed in Task 33);
   orphan objects from `tests/main.cpp` and the probe remain only in the
   existing `build/` directory and are never on the link line. MSVC and
   GitLab CI were not run locally.
@@ -2463,7 +2468,8 @@ google-benchmark) and can break their builds.
   Linux LSan and the GCC runtime are unverified locally; MSVC,
   GitHub Actions execution, and GitLab CI (none configured) were not
   run locally; `benchmarks/nest.cpp:337` is pre-existing and
-  unreachable from the new job.
+  unreachable from the new job (corrected: regression introduced by
+  Phase 6, fixed in Task 33).
 - Advisory: laudse endorsed the `foreach` loop, the `UBSAN_OPTIONS`
   env, the added `ZipViewCxx11Smoke` build target, the compiler-ID
   guard, and keeping the job separate from the `build` matrix.
@@ -2523,7 +2529,8 @@ The workflow references undefined `matrix.os` and
   BENCHMARKS=OFF; `--target ZipViewTests` built and passed 871
   assertions in 133 cases. The scratch build contains no `benchmarks/`
   or `examples/` subdirectories, so the pre-existing
-  `benchmarks/nest.cpp:337` failure cannot be reached. The same
+  `benchmarks/nest.cpp:337` failure cannot be reached (corrected:
+  regression introduced by Phase 6, fixed in Task 33). The same
   configure/build/test was reproduced with GCC 15 as well as the
   default AppleClang.
 - Gates: laudse `Minimal. Ship.`; C++ gate skipped (only a workflow
@@ -2538,7 +2545,8 @@ The workflow references undefined `matrix.os` and
   (matches plan step 3; CodeQL analysis will not see the C++11
   compile path). Configure runs before CodeQL init and `init@v3` has
   no explicit `build-mode`; both pre-existing and the plan froze step
-  order. `benchmarks/nest.cpp:337` is pre-existing and unreachable now.
+  order. `benchmarks/nest.cpp:337` is pre-existing and unreachable now
+  (corrected: regression introduced by Phase 6, fixed in Task 33).
 - Advisory: laudse confirmed nothing in the diff is removable within
   the area; the packaging-maintainer-mode input is a future cleanup
   across the workflow and `.github/actions/setup_cache/action.yml`.
@@ -2726,7 +2734,8 @@ repetitions on every PR. Expensive and flaky as a correctness gate.
   clause holds vacuously; the `!= 'pull_request'` guard would cover a
   future `schedule:` trigger. `benchmarks/nest.cpp:337` remains a
   pre-existing compile failure that blocks building `ZipViewBenchmark`
-  locally; unrelated to this change. `ZIP_VIEW_BUILD_EXAMPLES` stays ON
+  locally; unrelated to this change (corrected: regression introduced by
+  Phase 6, fixed in Task 33). `ZIP_VIEW_BUILD_EXAMPLES` stays ON
   by default, so examples are configured on the benchmark job but never
   built. GitHub Actions cannot be executed locally and `actionlint` is
   not installed, so the YAML was verified by Ruby parse and by tracing
@@ -2782,7 +2791,8 @@ UB and invalidates benchmark results.
   over all 21 tracked `*.cpp`/`*.hpp`: 0 failures. Release benchmark
   configure rc=0; `--target ZipViewBenchmark` rc=2 with exactly one
   error and 0 warnings — the pre-existing `benchmarks/nest.cpp:337:18`
-  nested-zip `operator[]` failure (see accepted notes). Standalone `-O2`
+  nested-zip `operator[]` failure (see accepted notes; corrected:
+  regression introduced by Phase 6, fixed in Task 33). Standalone `-O2`
   build and smoke run of `loop.cpp` + `temp.cpp` with Google Benchmark
   v1.9.1 ran all six benchmarks with sensible positive timings. QA
   additionally proved the defect and the fix: UBSan
@@ -2796,7 +2806,8 @@ UB and invalidates benchmark results.
   round 2 `Minimal. Ship.`; C++ gate `APPROVED` (no blocker/major/minor);
   Clean Code `APPROVED`; QA `APPROVED`.
 - Accepted notes: `benchmarks/nest.cpp:337` remains a pre-existing
-  compile failure that reproduces identically at HEAD, so the plan's
+  compile failure that reproduces identically at HEAD (corrected:
+  regression introduced by Phase 6, fixed in Task 33), so the plan's
   "Release build succeeds" validation cannot be met locally or in the
   Benchmarks workflow until the nested-zip `operator[]` constraint gets
   its own task; 64-bit accumulation on the 32-bit matrix rows may shift
@@ -2810,6 +2821,162 @@ UB and invalidates benchmark results.
 - Advisory: Laudse endorsed the diff as the bare widening — 13
   accumulators plus the one `accumulate` init, no new includes, nothing
   speculative; net -0 lines possible.
+
+---
+
+## Task 33: Derive zip iterator category from iterator_concept
+
+- [x] Priority: P0 (blocks Task 32)
+- [x] Area: `include/zip_view.hpp`, `tests/traits.cpp`, `tests/iter.cpp`
+- [x] Preconditions: none (must land before Task 32)
+
+### Description
+
+Phase 6 gated `operator[]`, `back()` and the cheap `end()` path on the
+legacy `std::iterator_traits<Iter>::iterator_category`. Iterators such as
+`std::ranges::iota_view<int,int>::iterator` report `input_iterator_tag`
+there while their `iterator_concept` is `random_access_iterator_tag`, so
+zips over such views degrade to input: nested `operator[]` vanishes (the
+`benchmarks/nest.cpp:337` failure that earlier notes call pre-existing)
+and `BM_GstZipWithTemporaries` regressed from 0.2 ns to 254429 ns.
+Separately, `std::advance` dispatches on the legacy category, so it must
+not be used to apply a count to a concept-random-access iterator.
+
+### Steps
+
+1. Add `detail::iterator_category_of<Iter>` and `iterator_category_of_t`
+   after `is_at_least_random_access` (`include/zip_view.hpp:138`): prefer
+   `Iter::iterator_concept` when present, else
+   `std::iterator_traits<Iter>::iterator_category`; C++11 SFINAE with the
+   file's own `void_t`.
+2. Route `zip_iterator_category_impl` (`:145`, `:151`),
+   `all_random_access_iters_impl` (`:536-537`) and `zip_use_cheap_end`
+   (`:569-570`) through it; clamp the single-range result to
+   `random_access_iterator_tag` so `std::contiguous_iterator_tag` never
+   leaks.
+3. Replace `std::advance` at `:748` (`advance_by`) and `:981`
+   (`advance_iterator`) with `+=` and an explicit `difference_type` cast.
+4. Add tests in `tests/traits.cpp` and `tests/iter.cpp`: helper concept
+   path, fallback path (`int*`, `istream_iterator`), weakest-wins with
+   iota, `zip_use_cheap_end` / `all_random_access_iters` traits, iota zip
+   category + `operator[]` + `back()` + `end() - begin() == size()`, nested
+   iota zip `operator[]` compared with `std::ranges::views::zip`, `-=`/`-`
+   round-trip.
+5. Do not add an `iterator_concept` member to `basic_iterator`.
+
+### Validation
+
+- Full suite, filters `[traits]`, `[iterator_category]`, `[nested]`,
+  `[temporaries]`, `[iterator][back]`, `[algorithms]`; `ctest -R
+  Cxx11Smoke`; strict C++11 syntax checks with `/usr/bin/c++` and `g++`;
+  strict Clang 23 syntax check; clang-format 18.1.8 dry-run clean.
+- Release benchmark configure `-DZIP_VIEW_BUILD_BENCHMARKS=ON
+  -DZIP_VIEW_BUILD_TESTS=OFF`: `ZipViewBenchmark` now builds fully
+  (including `benchmarks/nest.cpp`); `BM_GstZipWithTemporaries` back in
+  the ns range and vector cheap-path benchmarks within 10 % of baseline
+  `3b0c532`.
+
+### Completion
+
+- Implementation: added a C++11 SFINAE trait
+  `detail::iterator_category_of<Iter>` plus `iterator_category_of_t<Iter>`
+  after `is_at_least_random_access` (`typename Iter::iterator_concept` when
+  that member type exists, otherwise
+  `std::iterator_traits<Iter>::iterator_category`, probed on `Iter` because
+  neither libc++ nor libstdc++ exposes `iterator_concept` through
+  `iterator_traits`). Routed the three category readers through it
+  (`zip_iterator_category_impl`, `all_random_access_iters_impl`,
+  `zip_use_cheap_end`) and clamped the single-range category with
+  `std::conditional` so `std::contiguous_iterator_tag` cannot leak. Replaced
+  `std::advance` with `+=` plus an explicit `difference_type` cast in
+  `basic_iterator::advance_one` (called from `advance_by`) and
+  `zip_view::advance_iterator`. Two `#if defined(__clang__)` /
+  `__has_warning("-Wunsafe-buffer-usage")` pragma regions extended or added
+  so `+=` on pointer iterators compiles under `-Weverything -Werror`. No
+  `iterator_concept` member added to `basic_iterator`; `zip_use_cheap_end`
+  condition, `empty_zip_view` and `iter_swap` untouched.
+- Tests: `tests/traits.cpp` gained iota cases in `zip_iterator_category
+  keeps the weakest category` and a new `zip_use_cheap_end prefers
+  iterator_concept over iterator_category` TEST_CASE; `tests/iter.cpp`
+  gained local `has_subscript`, `has_const_subscript` and
+  `has_iterator_subtraction` traits plus scenarios for iota zip category and
+  `std::ranges::views::zip` parity, nested zip `operator[]`, cheap
+  `end()`/`back()`, negative advance (`+=`, `-=`, `-`, `+ (-1)`), single-range
+  `zip(vector)` category, and a `std::array`/C-array pointer-iterator
+  scenario that instantiates both pragma-covered advance sites. Before the
+  fix the suite failed with 15 `static assertion failed` errors and no
+  cascading errors.
+- Validation: build of `ZipViewTests`, `ZipViewCxx11Smoke`,
+  `ZipViewExamples` clean; `ctest` 2/2; `./build/tests/ZipViewTests` 935
+  assertions in 139 test cases (was 871/133); smoke and examples exit 0;
+  strict C++11 (`/usr/bin/c++` and `g++`, `-Wall -Wextra -Werror`) rc=0;
+  strict Clang 23.1.8 `-Weverything -Werror` rc=0 on `tests/iter.cpp`,
+  `tests/traits.cpp` and all six `benchmarks/*.cpp` with the repo
+  suppressions plus `-Wno-c2y-extensions` and
+  `-Wno-lifetime-safety-intra-tu-{constructor-}suggestions` (they silence
+  pre-existing Catch2/header noise, not the diff) and, for the benchmarks,
+  the `benchmarks/CMakeLists.txt` flag set (`-Wno-global-constructors
+  -Wno-weak-vtables -Wno-exit-time-destructors -Wno-switch-default`) for
+  Google Benchmark; GCC 15 with the CI GCC flags
+  rc=0 on the two test files; ASan+UBSan (`-DENABLE_SANITIZERS=ON`) build
+  and 935/139 run rc=0; pinned
+  clang-format 18.1.8 `--dry-run --Werror --style=file` rc=0. Benchmark gate
+  (`-DCMAKE_BUILD_TYPE=Release -DZIP_VIEW_BUILD_BENCHMARKS=ON
+  -DZIP_VIEW_BUILD_TESTS=OFF -DZIP_VIEW_BUILD_EXAMPLES=OFF`):
+  `ZipViewBenchmark` builds fully, rc=0, 0 errors — `benchmarks/nest.cpp`
+  compiles again. `BM_GstZipWithTemporaries` 0.240 ns (broken HEAD 254429 ns,
+  baseline `3b0c532` 0.235 ns); `BM_GstNestedZipSubscriptAccess` 0.239 ns.
+  Against a rebuilt `3b0c532` baseline binary, `gst`/`std` ratios changed
+  1.010→0.960 (Iterate), 0.998→1.012 (Iterate4Ranges), 1.018→0.997
+  (WithFind), 1.092→0.845 (WithSort), 1.001→0.991 (Increment),
+  1.511→1.005 (NestedIterate2x2), 1.129→1.036 (2x2x2), 1.130→0.957
+  (DeepNested), 0.970→0.999 (Transform), 1.000→1.004 (Temporaries) — every
+  ratio improved or held.
+- Gates: Laudse round 1 `Simplify:` (drop the redundant
+  `!is_same<category, contiguous_iterator_tag>` assertion) → applied →
+  round 2 `Minimal. Ship.`; C++ gate round 1 `CHANGES_REQUESTED`
+  (`-Wunsafe-buffer-usage` on pointer-iterator `+=`, missing pointer-iterator
+  test) → fixed → round 2 `APPROVED` (reviewer confirmed reverting either
+  pragma region alone makes `tests/iter.cpp` fail); Clean Code `APPROVED`
+  (Medium/Low notes only); QA round 1 `CHANGES_REQUESTED` (the plan risk
+  record for concept/category divergence was missing from the accepted
+  notes) → docs amended, no code change → round 2 `APPROVED`. QA
+  independently reproduced the 15 `static assertion failed` errors at HEAD
+  and ran mutation checks (reverting the `+=` sites fails `tests/iter.cpp`
+  at the `-= 2` round-trip; removing the clamp fails the single-range
+  category assertion).
+- Accepted notes: the category now follows the C++20 `ITER_CONCEPT` rule,
+  so concept/category divergences change behaviour — a zip over a prvalue
+  `std::views::transform_view` (legacy category `input`, concept random
+  access) gains `operator[]`, `back()`, `--`, `operator-` and the cheap
+  `end()`. Verified against the HEAD header on AppleClang and Clang 23.1.8
+  (input → random access); `zip` over `std::views::filter` was already
+  bidirectional on this libc++ and did not change, and filter's category is
+  not pinned in tests. The trait also trusts an iterator declaring
+  `iterator_concept = random_access_iterator_tag` without the operations
+  (documented contract). Absolute benchmark numbers drifted +10–18 % on both
+  `gst` and `std` between runs (machine noise; the `gst`/`std` ratio is the
+  signal, so the plan's "within 10 %" is judged on ratios). Folded/unfolded
+  flips in `BM_*NestedZipAccumulate/ForEach/FindIf` hit `std` as well
+  (optimizer artifact); re-measured with runtime bounds where folding cannot
+  occur: `gst` 37.6/26.4/30.0 µs against `std` 44.5/34.6/22.8 µs and HEAD
+  `gst` 237.7/233.0/188.9 µs. Guarded `if constexpr` runtime assertions are
+  each backed by a `STATIC_REQUIRE` in the same scenario except
+  `has_iterator_subtraction` (`tests/iter.cpp:1214-1223`), which is covered
+  indirectly by the pinned random-access category and the unguarded
+  `end() - begin()` in the pointer scenario. Clean Code notes not applied (non-blocking): collapse
+  the six repeated `check` lambda scaffolds into one helper, rename
+  `advance_one` to `advance_component`, refresh the pragma-region comment to
+  mention `+=`, add a rationale comment to the `advance_iterator` pragma pair,
+  share the cast-and-`+=` shape, scenario title says "zip view". Laudse
+  optional `has_iterator_subtraction` shrink skipped (the precise trait names
+  the capability). The earlier `benchmarks/nest.cpp:337` "pre-existing" notes
+  in Tasks 16, 24, 26, 27, 28, 30 and 31 are corrected in place. GitHub
+  Actions, GitLab CI and MSVC are unverified locally; the plan filter
+  `[extension]` still matches no tests (recorded under Task 32).
+- Advisory: Laudse noted the trait, alias, clamp and `advance_one` helper are
+  each the smallest form that meets the plan and the zero-warning C++11
+  constraints; net -0 lines possible.
 
 ---
 
@@ -2866,3 +3033,14 @@ benchmark regressions on the cheap path.
 - No grep matches for forbidden C++14+ constructs in
   `include/zip_view.hpp` or `examples/`.
 - No grep matches for `gst::detail::` in `examples/` or `README.md`.
+
+### Notes (added during Task 33 planning)
+
+- Step 2's `[extension]` filter matches no test: no test in `tests/` carries
+  that tag. Report it as "No tests ran" rather than adding tests for it.
+- Step 6's "baseline captured before Task 6" was never stored as an
+  artifact; reconstruct it from commit `3b0c532` (the parent of the Phase 6
+  commit) by building the benchmark translation units from that tree and
+  comparing `gst`/`std` ratios, since absolute numbers drift between runs.
+- `benchmarks/nest.cpp:337` stopped being a "pre-existing" failure once
+  Task 33 fixed the root cause: the benchmark target now builds fully.

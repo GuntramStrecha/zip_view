@@ -137,18 +137,47 @@ template <typename Category>
 struct is_at_least_random_access : is_at_least_category<Category, std::random_access_iterator_tag>
 {};
 
+// C++20's ITER_CONCEPT rule picks an iterator's category from its
+// `iterator_concept` member when present, falling back to
+// `std::iterator_traits<Iter>::iterator_category` otherwise. The member is
+// probed on `Iter` itself because neither libc++ nor libstdc++ exposes
+// `iterator_concept` through `iterator_traits`. Known limitation: a user
+// `std::iterator_traits` specialization that declares `iterator_concept` while
+// the iterator type itself does not is not seen.
+template <typename Iter, typename = void>
+struct iterator_category_of
+{
+  using type = typename std::iterator_traits<Iter>::iterator_category;
+};
+template <typename Iter>
+struct iterator_category_of<Iter, void_t<typename Iter::iterator_concept>>
+{
+  using type = typename Iter::iterator_concept;
+};
+
+template <typename Iter>
+using iterator_category_of_t = typename iterator_category_of<Iter>::type;
+
 template <typename... Iters>
 struct zip_iterator_category_impl;
 template <typename Iter>
 struct zip_iterator_category_impl<Iter>
 {
-  using type = typename std::iterator_traits<Iter>::iterator_category;
+private:
+  using iter_category = iterator_category_of_t<Iter>;
+
+public:
+  // Clamp so std::contiguous_iterator_tag never leaks through the single-range
+  // form: the multi-range fold below only ever emits the four standard tags.
+  using type = typename std::conditional<is_at_least_random_access<iter_category>::value,
+                                         std::random_access_iterator_tag,
+                                         iter_category>::type;
 };
 template <typename Iter, typename... Rest>
 struct zip_iterator_category_impl<Iter, Rest...>
 {
 private:
-  using iter_category = typename std::iterator_traits<Iter>::iterator_category;
+  using iter_category = iterator_category_of_t<Iter>;
   using rest_category = typename zip_iterator_category_impl<Rest...>::type;
 
   static constexpr bool iter_is_random_access = is_at_least_random_access<iter_category>::value;
@@ -533,8 +562,8 @@ struct all_random_access_iters_impl;
 
 template <typename IterTuple, std::size_t... Is>
 struct all_random_access_iters_impl<IterTuple, index_sequence<Is...>>
-  : all_true<is_at_least_random_access<typename std::iterator_traits<
-      typename std::tuple_element<Is, IterTuple>::type>::iterator_category>::value...>
+  : all_true<is_at_least_random_access<
+      iterator_category_of_t<typename std::tuple_element<Is, IterTuple>::type>>::value...>
 {};
 
 template <typename IterTuple>
@@ -564,11 +593,10 @@ struct all_swappable_iters
 
 template <typename... Views>
 struct zip_use_cheap_end
-  : std::integral_constant<
-      bool,
-      all_true<is_at_least_random_access<typename std::iterator_traits<decltype(std::begin(
-        std::declval<Views&>()))>::iterator_category>::value...>::value &&
-        all_true<is_common_range<Views>::value...>::value>
+  : std::integral_constant<bool,
+                           all_true<is_at_least_random_access<iterator_category_of_t<
+                             decltype(std::begin(std::declval<Views&>()))>>::value...>::value &&
+                             all_true<is_common_range<Views>::value...>::value>
 {};
 
 // Lazy const-iteration helpers: names a const iterator only when the stored
@@ -735,18 +763,24 @@ private:
       static_cast<void>(std::initializer_list<int>{(--std::get<Is>(state_.cur_), 0)...});
     }
 
-#if defined(__clang__)
-#if __has_warning("-Wunsafe-buffer-usage")
-#pragma clang diagnostic pop
-#endif
-#endif
+    template <typename Iter>
+    static auto advance_one(Iter& it, difference_type const n) -> void
+    {
+      it += static_cast<typename std::iterator_traits<Iter>::difference_type>(n);
+    }
 
     template <std::size_t... Is>
     auto advance_by(difference_type const n, detail::index_sequence<Is...>) -> void
     {
       static_cast<void>(
-        std::initializer_list<int>{(std::advance(std::get<Is>(state_.cur_), n), 0)...});
+        std::initializer_list<int>{(advance_one(std::get<Is>(state_.cur_), n), 0)...});
     }
+
+#if defined(__clang__)
+#if __has_warning("-Wunsafe-buffer-usage")
+#pragma clang diagnostic pop
+#endif
+#endif
 
     template <std::size_t... Is>
     auto dereference(detail::index_sequence<Is...>) -> reference
@@ -975,12 +1009,25 @@ public:
   using const_iterator = const_itr;
 
 private:
+#if defined(__clang__)
+#if __has_warning("-Wunsafe-buffer-usage")
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
+#endif
+#endif
+
   template <typename Iter>
   static auto advance_iterator(Iter it, std::ptrdiff_t const n) -> Iter
   {
-    std::advance(it, static_cast<typename std::iterator_traits<Iter>::difference_type>(n));
+    it += static_cast<typename std::iterator_traits<Iter>::difference_type>(n);
     return it;
   }
+
+#if defined(__clang__)
+#if __has_warning("-Wunsafe-buffer-usage")
+#pragma clang diagnostic pop
+#endif
+#endif
 
   template <std::size_t... Is>
   auto begin_impl(detail::index_sequence<Is...>, std::true_type) -> iterator

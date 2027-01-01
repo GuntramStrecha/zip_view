@@ -15,6 +15,7 @@
 #include <forward_list>
 #include <iterator>
 #include <list>
+#include <ranges>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -27,6 +28,32 @@ struct has_plus_equals : std::false_type
 
 template <typename T>
 struct has_plus_equals<T, std::void_t<decltype(std::declval<T&>() += 1)>> : std::true_type
+{};
+
+template <typename T, typename = void>
+struct has_subscript : std::false_type
+{};
+
+template <typename T>
+struct has_subscript<T, std::void_t<decltype(std::declval<T&>()[0])>> : std::true_type
+{};
+
+template <typename T, typename = void>
+struct has_const_subscript : std::false_type
+{};
+
+template <typename T>
+struct has_const_subscript<T, std::void_t<decltype(std::declval<T const&>()[0])>> : std::true_type
+{};
+
+template <typename T, typename = void>
+struct has_iterator_subtraction : std::false_type
+{};
+
+template <typename T>
+struct has_iterator_subtraction<
+  T,
+  std::void_t<decltype(std::declval<T const&>() - std::declval<T const&>())>> : std::true_type
 {};
 } // namespace
 
@@ -1013,6 +1040,338 @@ SCENARIO("zip_view back() is available on the cheap path", "[iterator][back]")
         REQUIRE(std::get<0>(last) == 2);
         REQUIRE(std::get<1>(last) == 5);
       }
+    }
+  }
+}
+
+SCENARIO("zip_view over iota views keeps random access category", "[iterator_category]")
+{
+  GIVEN("a zip_view over two bounded iota views")
+  {
+    auto first  = std::views::iota(0, 5);
+    auto second = std::views::iota(10, 15);
+    auto zipped = gst::ranges::views::zip(first, second);
+
+    using iterator_type = decltype(zipped.begin());
+    using category      = typename std::iterator_traits<iterator_type>::iterator_category;
+
+    THEN("the iterator category is random_access_iterator_tag")
+    {
+      STATIC_REQUIRE(std::is_same<category, std::random_access_iterator_tag>::value);
+    }
+
+    THEN("random-access operations are available")
+    {
+      STATIC_REQUIRE(has_plus_equals<iterator_type>::value);
+      STATIC_REQUIRE(has_subscript<decltype(zipped)>::value);
+      STATIC_REQUIRE(has_const_subscript<decltype(zipped)>::value);
+    }
+
+    THEN("iteration matches std::ranges::views::zip over the same views")
+    {
+      auto std_zipped = std::ranges::views::zip(first, second);
+      REQUIRE(std::ranges::equal(zipped, std_zipped));
+    }
+
+    THEN("operator[] returns the expected elements")
+    {
+      auto check = [&](auto& view)
+      {
+        if constexpr (has_subscript<std::remove_cvref_t<decltype(view)>>::value)
+        {
+          REQUIRE(std::get<0>(view[2]) == 2);
+          REQUIRE(std::get<1>(view[2]) == 12);
+        }
+      };
+      check(zipped);
+    }
+  }
+
+  GIVEN("a zip_view over an iota view and a list")
+  {
+    auto first  = std::views::iota(0, 5);
+    auto second = std::list<int>{10, 11, 12};
+    auto zipped = gst::ranges::views::zip(first, second);
+
+    using iterator_type = decltype(zipped.begin());
+    using category      = typename std::iterator_traits<iterator_type>::iterator_category;
+
+    THEN("the weakest category wins: bidirectional_iterator_tag")
+    {
+      STATIC_REQUIRE(std::is_same<category, std::bidirectional_iterator_tag>::value);
+      STATIC_REQUIRE(!has_plus_equals<iterator_type>::value);
+    }
+  }
+
+  GIVEN("a zip_view over an iota view and an input-only range")
+  {
+    std::array<int, 3> values = {{1, 2, 3}};
+    auto               first  = std::views::iota(0, 5);
+    auto               zipped = gst::ranges::views::zip(first, input_range{&values});
+
+    using iterator_type = decltype(zipped.begin());
+    using category      = typename std::iterator_traits<iterator_type>::iterator_category;
+
+    THEN("the weakest category wins: input_iterator_tag")
+    {
+      STATIC_REQUIRE(std::is_same<category, std::input_iterator_tag>::value);
+      STATIC_REQUIRE(!has_plus_equals<iterator_type>::value);
+    }
+  }
+}
+
+SCENARIO("nested zip of iota views supports operator[]", "[iterator_category][nested]")
+{
+  GIVEN("named lvalue inner zips over four bounded iota views")
+  {
+    auto g1 = std::views::iota(0, 5);
+    auto g2 = std::views::iota(10, 15);
+    auto g3 = std::views::iota(20, 25);
+    auto g4 = std::views::iota(30, 35);
+
+    auto inner_a = gst::ranges::views::zip(g1, g2);
+    auto inner_b = gst::ranges::views::zip(g3, g4);
+    auto nested  = gst::ranges::views::zip(inner_a, inner_b);
+
+    auto std_inner_a = std::ranges::views::zip(g1, g2);
+    auto std_inner_b = std::ranges::views::zip(g3, g4);
+    auto std_nested  = std::ranges::views::zip(std_inner_a, std_inner_b);
+
+    THEN("the nested zip exposes operator[]")
+    {
+      STATIC_REQUIRE(has_subscript<decltype(nested)>::value);
+    }
+
+    THEN("iteration matches the std nested zip")
+    {
+      REQUIRE(std::ranges::equal(nested, std_nested));
+    }
+
+    THEN("nested operator[] returns the expected components and distance")
+    {
+      auto check = [&](auto& view)
+      {
+        if constexpr (has_subscript<std::remove_cvref_t<decltype(view)>>::value)
+        {
+          auto t  = view[2];
+          auto t0 = std::get<0>(t);
+          auto t1 = std::get<1>(t);
+          REQUIRE(std::get<0>(t0) == 2);
+          REQUIRE(std::get<1>(t0) == 12);
+          REQUIRE(std::get<0>(t1) == 22);
+          REQUIRE(std::get<1>(t1) == 32);
+          REQUIRE(view.end() - view.begin() == static_cast<std::ptrdiff_t>(view.size()));
+        }
+      };
+      check(nested);
+    }
+  }
+}
+
+SCENARIO("zip view over iota views takes the cheap end path", "[iterator_category][back]")
+{
+  GIVEN("a zip_view over two bounded iota views")
+  {
+    auto first  = std::views::iota(0, 5);
+    auto second = std::views::iota(10, 15);
+    auto zipped = gst::ranges::views::zip(first, second);
+
+    THEN("mutable and const back() are well-formed")
+    {
+      STATIC_REQUIRE(has_mutable_back<decltype(zipped)>::value);
+      STATIC_REQUIRE(has_const_back<decltype(zipped)>::value);
+    }
+
+    THEN("back() returns the lockstep-last elements")
+    {
+      auto check = [&](auto& view)
+      {
+        if constexpr (has_mutable_back<std::remove_cvref_t<decltype(view)>>::value)
+        {
+          auto last = view.back();
+          REQUIRE(std::get<0>(last) == 4);
+          REQUIRE(std::get<1>(last) == 14);
+        }
+      };
+      check(zipped);
+    }
+
+    THEN("const back() returns the lockstep-last elements")
+    {
+      auto check = [&](auto& view)
+      {
+        if constexpr (has_const_back<std::remove_cvref_t<decltype(view)>>::value)
+        {
+          auto const& const_view = view;
+          auto        last       = const_view.back();
+          REQUIRE(std::get<0>(last) == 4);
+          REQUIRE(std::get<1>(last) == 14);
+        }
+      };
+      check(zipped);
+    }
+
+    THEN("end() - begin() equals size()")
+    {
+      auto check = [&](auto& view)
+      {
+        if constexpr (has_iterator_subtraction<std::remove_cvref_t<decltype(view.begin())>>::value)
+        {
+          REQUIRE(view.end() - view.begin() == static_cast<std::ptrdiff_t>(view.size()));
+        }
+      };
+      check(zipped);
+    }
+  }
+
+  GIVEN("a zip_view over an iota view and a list")
+  {
+    auto first  = std::views::iota(0, 5);
+    auto second = std::list<int>{10, 11, 12};
+    auto zipped = gst::ranges::views::zip(first, second);
+
+    THEN("mutable and const back() are ill-formed")
+    {
+      STATIC_REQUIRE(!has_mutable_back<decltype(zipped)>::value);
+      STATIC_REQUIRE(!has_const_back<decltype(zipped)>::value);
+    }
+  }
+}
+
+SCENARIO("zip_view over concept-random-access iterators supports negative advance",
+         "[iterator_category]")
+{
+  GIVEN("a zip_view over an iota view and a vector")
+  {
+    std::vector<int> values = {100, 101, 102, 103, 104, 105, 106, 107, 108, 109};
+    auto             zipped = gst::ranges::views::zip(std::views::iota(0, 10), values);
+
+    using iterator_type = decltype(zipped.begin());
+
+    THEN("the iterator supports random-access advance")
+    {
+      STATIC_REQUIRE(has_plus_equals<iterator_type>::value);
+    }
+
+    THEN("operator+=, operator-= and operator- round-trip to the expected element")
+    {
+      auto check = [&](auto& view)
+      {
+        if constexpr (has_plus_equals<std::remove_cvref_t<decltype(view.begin())>>::value)
+        {
+          auto it  = view.begin();
+          it      += 4;
+          REQUIRE(std::get<0>(*it) == 4);
+          REQUIRE(std::get<1>(*it) == 104);
+
+          it -= 2;
+          REQUIRE(std::get<0>(*it) == 2);
+          REQUIRE(std::get<1>(*it) == 102);
+
+          auto shifted = it - 1;
+          REQUIRE(std::get<0>(*shifted) == 1);
+          REQUIRE(std::get<1>(*shifted) == 101);
+
+          auto plus_negative = it + (-1);
+          REQUIRE(std::get<0>(*plus_negative) == 1);
+          REQUIRE(std::get<1>(*plus_negative) == 101);
+        }
+      };
+      check(zipped);
+    }
+  }
+
+  GIVEN("a single-range zip_view over a vector")
+  {
+    auto zipped = gst::ranges::views::zip(std::vector<int>{1, 2, 3});
+
+    using category = typename std::iterator_traits<decltype(zipped.begin())>::iterator_category;
+
+    THEN("the category is random_access_iterator_tag, never contiguous_iterator_tag")
+    {
+      STATIC_REQUIRE(std::is_same<category, std::random_access_iterator_tag>::value);
+    }
+  }
+}
+
+SCENARIO("zip_view over std::array pointer iterators supports the random-access path",
+         "[iterator_category]")
+{
+  GIVEN("a zip_view over two std::array containers")
+  {
+    std::array<int, 5> first  = {1, 2, 3, 4, 5};
+    std::array<int, 5> second = {10, 20, 30, 40, 50};
+    auto               zipped = gst::ranges::views::zip(first, second);
+
+    THEN("the iterator category is random_access_iterator_tag")
+    {
+      using iterator_type = decltype(zipped.begin());
+      using category      = typename std::iterator_traits<iterator_type>::iterator_category;
+      STATIC_REQUIRE(std::is_same<category, std::random_access_iterator_tag>::value);
+    }
+
+    THEN("operator+ lands on the right pointer-backed elements")
+    {
+      auto shifted = zipped.begin() + 3;
+      REQUIRE(std::get<0>(*shifted) == 4);
+      REQUIRE(std::get<1>(*shifted) == 40);
+    }
+
+    THEN("operator+= advances the pointer-backed components")
+    {
+      auto it  = zipped.begin();
+      it      += 4;
+      REQUIRE(std::get<0>(*it) == 5);
+      REQUIRE(std::get<1>(*it) == 50);
+    }
+
+    THEN("operator-= retreats the pointer-backed components")
+    {
+      auto it  = zipped.begin();
+      it      += 4;
+      it      -= 2;
+      REQUIRE(std::get<0>(*it) == 3);
+      REQUIRE(std::get<1>(*it) == 30);
+    }
+
+    THEN("operator[] returns the expected tuple values")
+    {
+      auto element = zipped[2];
+      REQUIRE(std::get<0>(element) == 3);
+      REQUIRE(std::get<1>(element) == 30);
+    }
+
+    THEN("end() - begin() equals size()")
+    {
+      REQUIRE(zipped.end() - zipped.begin() == static_cast<std::ptrdiff_t>(zipped.size()));
+    }
+
+    THEN("iteration matches std::ranges::views::zip over the same arrays")
+    {
+      REQUIRE(std::ranges::equal(zipped, std::ranges::views::zip(first, second)));
+    }
+  }
+
+  GIVEN("a zip_view over a std::array and a C array")
+  {
+    std::array<int, 3> first     = {1, 2, 3};
+    int                second[3] = {10, 20, 30};
+    auto               zipped    = gst::ranges::views::zip(first, second);
+
+    THEN("operator[] and pointer advance work for the C array too")
+    {
+      auto element = zipped[1];
+      REQUIRE(std::get<0>(element) == 2);
+      REQUIRE(std::get<1>(element) == 20);
+
+      auto it  = zipped.begin();
+      it      += 2;
+      REQUIRE(std::get<0>(*it) == 3);
+      REQUIRE(std::get<1>(*it) == 30);
+
+      it -= 1;
+      REQUIRE(std::get<0>(*it) == 2);
+      REQUIRE(std::get<1>(*it) == 20);
     }
   }
 }

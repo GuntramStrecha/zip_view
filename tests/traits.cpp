@@ -13,6 +13,8 @@
 #include <forward_list>
 #include <iterator>
 #include <list>
+#include <ranges>
+#include <tuple>
 #include <type_traits>
 #include <vector>
 
@@ -107,6 +109,8 @@ TEST_CASE("category predicates order standard iterator tags", "[traits]")
 TEST_CASE("zip_iterator_category keeps the weakest category", "[traits]")
 {
   using gst::detail::zip_iterator_category;
+  // iota_view::iterator is private in libc++, so name it through iterator_t.
+  using iota_it = std::ranges::iterator_t<std::ranges::iota_view<int, int>>;
 
   STATIC_REQUIRE(
     std::is_same<zip_iterator_category<int*, int*>, std::random_access_iterator_tag>::value);
@@ -120,6 +124,32 @@ TEST_CASE("zip_iterator_category keeps the weakest category", "[traits]")
                  std::input_iterator_tag>::value);
   STATIC_REQUIRE(std::is_same<zip_iterator_category<int*, std::forward_list<int>::iterator>,
                               std::forward_iterator_tag>::value);
+
+  // iota iterators declare iterator_concept = random_access_iterator_tag while
+  // their legacy iterator_category is input_iterator_tag: the concept wins.
+  STATIC_REQUIRE(
+    std::is_same<zip_iterator_category<iota_it, iota_it>, std::random_access_iterator_tag>::value);
+  STATIC_REQUIRE(
+    std::is_same<zip_iterator_category<iota_it, int*>, std::random_access_iterator_tag>::value);
+  STATIC_REQUIRE(std::is_same<zip_iterator_category<iota_it, std::list<int>::iterator>,
+                              std::bidirectional_iterator_tag>::value);
+  STATIC_REQUIRE(std::is_same<zip_iterator_category<std::istream_iterator<int>, iota_it>,
+                              std::input_iterator_tag>::value);
+}
+
+TEST_CASE("zip_use_cheap_end prefers iterator_concept over iterator_category", "[traits]")
+{
+  using iota_view = std::ranges::iota_view<int, int>;
+  using iota_it   = std::ranges::iterator_t<iota_view>;
+
+  STATIC_REQUIRE(gst::detail::zip_use_cheap_end<iota_view, iota_view>::value);
+  STATIC_REQUIRE(gst::detail::zip_use_cheap_end<iota_view, std::array<int, 3>>::value);
+  STATIC_REQUIRE(!gst::detail::zip_use_cheap_end<iota_view, std::list<int>>::value);
+  STATIC_REQUIRE(!gst::detail::zip_use_cheap_end<iota_view, non_common_range>::value);
+
+  STATIC_REQUIRE(gst::detail::all_random_access_iters<std::tuple<iota_it, int*>>::value);
+  STATIC_REQUIRE(
+    !gst::detail::all_random_access_iters<std::tuple<iota_it, std::list<int>::iterator>>::value);
 }
 
 TEST_CASE("is_sized_view looks through the view to its container", "[traits]")
