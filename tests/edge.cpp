@@ -46,6 +46,9 @@ struct has_back : std::false_type
 template <typename T>
 struct has_back<T, std::void_t<decltype(std::declval<T&>().back())>> : std::true_type
 {};
+
+template <typename T>
+using ref_t = decltype(std::get<0>(*std::declval<T&>().begin()));
 } // namespace
 
 SCENARIO("zip_view operator[] is available only for random-access components", "[edge][subscript]")
@@ -588,7 +591,7 @@ SCENARIO("Testing const vs non-const element access through zip_view", "[const_c
 
       THEN("Cannot modify const container elements")
       {
-        // std::get<0>(zipped[0]) = 99;  // Should not compile - const
+        STATIC_REQUIRE(!std::is_assignable<ref_t<decltype(zipped)>, int>::value);
         REQUIRE(const_vec[0] == 1); // Remains unchanged
       }
     }
@@ -612,11 +615,12 @@ SCENARIO("Testing const vs non-const element access through zip_view", "[const_c
 
       THEN("Iteration respects constness")
       {
+        STATIC_REQUIRE(!std::is_assignable<ref_t<decltype(zipped)>, int>::value);
+        STATIC_REQUIRE(std::is_assignable<decltype(std::get<1>(*zipped.begin())), int>::value);
         size_t count = 0;
         for (auto&& elem : zipped)
         {
-          // std::get<0>(elem) = 0;  // Should not compile
-          std::get<1>(elem) += 10; // Should compile
+          std::get<1>(elem) += 10;
           ++count;
         }
         REQUIRE(count == 5);
@@ -642,13 +646,49 @@ SCENARIO("Testing const vs non-const element access through zip_view", "[const_c
 
       THEN("Dereferenced elements are const references")
       {
-        [[maybe_unused]] auto elem = *std::next(zipped.begin(), 1);
-        // std::get<0>(elem) = 99;  // Should not compile
-        // std::get<1>(elem) = 'z';  // Should not compile
-        REQUIRE(v1[1] == 2);
-        REQUIRE(v2.begin() != v2.end());
+        STATIC_REQUIRE(!std::is_assignable<ref_t<decltype(zipped)>, int>::value);
+        STATIC_REQUIRE(!std::is_assignable<decltype(std::get<1>(*zipped.begin())), char>::value);
       }
     }
+  }
+}
+
+SCENARIO("zip_view reference assignability follows shallow constness", "[const_correctness]")
+{
+  GIVEN("a mutable vector zipped by lvalue")
+  {
+    std::vector<int> mutable_vec = {1, 2, 3};
+    auto             zipped      = gst::ranges::views::zip(mutable_vec);
+
+    THEN("the reference is assignable and writes through")
+    {
+      STATIC_REQUIRE(std::is_assignable<ref_t<decltype(zipped)>, int>::value);
+      auto elem         = *zipped.begin();
+      std::get<0>(elem) = 42;
+      REQUIRE(mutable_vec[0] == 42);
+    }
+  }
+
+  GIVEN("a const zip_view over a lvalue mutable vector")
+  {
+    std::vector<int> mutable_vec = {1, 2, 3};
+    auto const       zipped      = gst::ranges::views::zip(mutable_vec);
+
+    THEN("shallow constness keeps the reference assignable and writes through")
+    {
+      STATIC_REQUIRE(std::is_assignable<ref_t<decltype(zipped)>, int>::value);
+      auto elem         = *zipped.begin();
+      std::get<0>(elem) = 7;
+      REQUIRE(mutable_vec[0] == 7);
+    }
+  }
+
+  GIVEN("a const zip_view over an owned temporary vector")
+  {
+    auto const zipped = gst::ranges::views::zip(std::vector<int>{1, 2, 3});
+
+    THEN("the reference is not assignable")
+    { STATIC_REQUIRE(!std::is_assignable<ref_t<decltype(zipped)>, int>::value); }
   }
 }
 

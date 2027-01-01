@@ -1904,10 +1904,10 @@ partitioning of other ranges could pass unnoticed.
 
 ## Task 21: Replace comment-only "should not compile" tests with `STATIC_REQUIRE`
 
-- [ ] Priority: P1
-- [ ] Area: `tests/edge.cpp` (specifically around lines 496–499,
+- [x] Priority: P1
+- [x] Area: `tests/edge.cpp` (specifically around lines 496–499,
   525, 550–554), or a new `tests/const.cpp`
-- [ ] Preconditions: Task 6
+- [x] Preconditions: Task 6
 
 ### Description
 
@@ -1944,6 +1944,48 @@ comments. Comments do not prevent regressions.
   that line, then restore it. (Sanity check; do not commit the
   inversion.)
 - `[VBASE]`.
+
+### Completion
+
+- Validation: Debug configure and build of `ZipViewTests`,
+  `ZipViewExamples`, and `ZipViewCxx11Smoke` clean; ctest passes 2/2;
+  `ZipViewCxx11Smoke` and `ZipViewExamples` exit 0; focused
+  `[const_correctness]` passes 33 assertions in 3 test cases; `[edge]`
+  passes 94 assertions in 10 test cases; full suite passes 871 assertions
+  in 133 test cases; strict C++11 clang++/g++ checks on
+  `tests/cxx11_smoke.cpp` pass; strict Clang 23.1.8 C++23 `-Weverything`
+  syntax check on `tests/edge.cpp` passes with the baseline suppressions
+  and without `-Wno-unsafe-buffer-usage`; `git clang-format --diff
+  --staged` and `git diff --cached --check` are clean. The inversion sanity
+  check was performed on temporary copies outside the repository: inverting
+  a positive assertion failed at the owning-lvalue line
+  (`is_assignable<int&, int>` true), and inverting a negative assertion
+  failed at the const-vector line (`is_assignable<const int&, int>` false);
+  the repository copy remained untouched and the inversion was never
+  committed.
+- Gates: laudse advisory `Minimal. Ship.` after round 1 `Simplify` deleted
+  the redundant runtime lines at `tests/edge.cpp:651-653`; cpp-reviewer
+  `APPROVED`; clean-code-reviewer `APPROVED`; qa-engineer `APPROVED` with
+  no blocking findings.
+- Accepted notes (non-blocking): plan line numbers 496–499/525/550–554
+  were stale after earlier tasks, so the checks were updated in place in
+  `tests/edge.cpp` rather than adding a new `tests/const.cpp` (which
+  already exists from Task 17); duplicate static assertion across per-site
+  replacements kept deliberately; optional `component_ref_t<T, I>` naming
+  or consistency between `ref_t<decltype(zipped)>` and raw
+  `decltype(std::get<1>(*zipped.begin()))` not applied; runtime
+  write-through assertions kept per plan step 3; `auto elem = *zipped.begin()`
+  copies a tuple of references and write-through still works; same-line
+  braces at `tests/edge.cpp:691` are clang-format-compliant; stale
+  `// Remains unchanged` comment at line 595 and "a lvalue" wording at line
+  672 left; new scenario keeps the `[const_correctness]` tag (while
+  `tests/const.cpp` uses `[const]`); MSVC and GitLab CI remain unverified
+  locally.
+- Advisory: laudse round 1 `Simplify` cut the trivial runtime lines after
+  the two `STATIC_REQUIRE`s; declined advisory to fold the repeated
+  `!is_assignable` sites because the plan asked for per-site replacement;
+  optional runtime checks retained to link compile-time claims with
+  observed mutation.
 
 ---
 
