@@ -2058,9 +2058,9 @@ implementations and debug builds.
 
 ## Task 23: Update README and examples
 
-- [ ] Priority: P1
-- [ ] Area: `README.md`, `examples/example.cpp`
-- [ ] Preconditions: Tasks 1, 6, 9, 12, 14, 15, 16, 18, 19
+- [x] Priority: P1
+- [x] Area: `README.md`, `examples/example.cpp`
+- [x] Preconditions: Tasks 1, 6, 9, 12, 14, 15, 16, 18, 19
 
 ### Description
 
@@ -2099,6 +2099,44 @@ is supported.
 - C++11 smoke target still builds.
 - Visually compare README claims against the test surface: every
   README claim must have at least one corresponding test.
+
+### Completion
+
+- Validation: `cmake --build build --target ZipViewTests ZipViewExamples
+  ZipViewCxx11Smoke --parallel` clean; ctest passes 2/2; focused `[input]`
+  passes 23 assertions in 1 test case; full `ZipViewTests` passes 871
+  assertions in 133 test cases; `ZipViewCxx11Smoke` and `ZipViewExamples` exit
+  0; strict C++11 `/usr/bin/c++` and `g++` checks with
+  `-Wall -Wextra -Werror` pass on `tests/cxx11_smoke.cpp` and
+  `examples/example.cpp`; README C++11 snippets compile; strict Clang 23.1.8
+  C++23 `-Weverything` check on `tests/input.cpp` passes with baseline
+  suppressions and without `-Wno-unsafe-buffer-usage`;
+  `git clang-format --diff --staged` and `git diff --cached --check` are clean;
+  `rg` finds no `gst::detail::` references in README or examples.
+- Gates: laudse advisory `Minimal. Ship.` (round 1 `Simplify` deduplicated
+  README claims and fixed "ordering comparisons" wording; round 2
+  `Minimal. Ship.`); cpp-reviewer `APPROVED` after round 1
+  `CHANGES_REQUESTED` (added `has_less` trait and moved `front()` checks to
+  unconsumed single-pass zips); clean-code-reviewer `APPROVED` (Low notes
+  only); qa-engineer `APPROVED` (no blocking findings).
+- Accepted notes (non-blocking): `tests/input.cpp` touched beyond the stated
+  README/example area to keep the README `front()` extension claim backed by a
+  test; assertion counts shifted 28 -> 23 for `[input]` and 876 -> 871 overall
+  after moving `front()` THENs into sibling WHEN blocks; README API availability
+  table added, input-only `front()` extension documented per plan; README
+  `Requires`/Notes layout mixes runtime precondition with compile-time
+  constraints and `view_interface` wording is "parity via" vs direct
+  implementation; optional negative assertions for `+=`/`-=` and const `front`
+  not added; vector<bool> value_type/reference wording follows Task 1 while
+  header derives from `decltype(*it)` (behaviorally identical, probes
+  verified); `--` grouped under multipass wording though bidirectional;
+  MSVC and GitLab CI not run locally (only GitHub origin, no
+  `.gitlab-ci.yml`/`glab`); strict `example.cpp` `-Weverything` needs the
+  header baseline suppressions.
+- Advisory: Laudse round 1 removed duplicated compatibility bullets, example
+  closing bullet, and changed wording to "ordering comparisons"; round 2 kept
+  remaining compatibility bullets, API table as single authority, C++11
+  `tuple_printer` recursion, and `tests/input.cpp` front checks.
 
 ---
 

@@ -34,6 +34,15 @@ template <typename T>
 struct has_decrement<T, std::void_t<decltype(--std::declval<T&>())>> : std::true_type
 {};
 
+template <typename T, typename = void>
+struct has_less : std::false_type
+{};
+
+template <typename T>
+struct has_less<T, std::void_t<decltype(std::declval<T const&>() < std::declval<T const&>())>>
+  : std::true_type
+{};
+
 class single_pass_range
 {
 public:
@@ -125,6 +134,18 @@ SCENARIO("zip_view supports input-only ranges", "[input]")
         using iterator_type = decltype(zipped.begin());
         STATIC_REQUIRE(!has_subscript<iterator_type>::value);
         STATIC_REQUIRE(!has_decrement<iterator_type>::value);
+        STATIC_REQUIRE(!has_less<iterator_type>::value);
+      }
+    }
+
+    WHEN("front() is called before any iteration")
+    {
+      auto zipped = gst::ranges::views::zip(range, other);
+
+      THEN("front() is available on non-empty input-only zips")
+      {
+        REQUIRE(std::get<0>(zipped.front()) == 1);
+        REQUIRE(std::get<1>(zipped.front()) == 10);
       }
     }
   }
@@ -145,6 +166,15 @@ SCENARIO("zip_view supports input-only ranges", "[input]")
 
       THEN("the input elements are visited exactly once")
       { REQUIRE(visited == std::vector<int>{4, 5, 6}); }
+    }
+
+    WHEN("front() is called before any iteration")
+    {
+      THEN("front() is available on owning input-only zips")
+      {
+        REQUIRE(std::get<0>(zipped.front()) == 4);
+        REQUIRE(std::get<1>(zipped.front()) == 7);
+      }
     }
   }
 }

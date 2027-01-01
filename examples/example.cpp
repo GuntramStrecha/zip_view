@@ -4,25 +4,37 @@
 #include <cstddef>
 #include <deque>
 #include <forward_list>
-#include <initializer_list>
 #include <iostream>
 #include <list>
 #include <string>
 #include <tuple>
 #include <vector>
 
-template <typename Tuple, std::size_t... Is>
-void print_tuple_impl(Tuple const& tuple, gst::detail::index_sequence<Is...>)
+template <std::size_t I, std::size_t N>
+struct tuple_printer
 {
-  static_cast<void>(std::initializer_list<int>{(std::cout << std::get<Is>(tuple) << ' ', 0)...});
-  std::cout << '\n';
-}
+  template <typename Tuple>
+  static void print(Tuple const& tuple)
+  {
+    std::cout << std::get<I>(tuple) << ' ';
+    tuple_printer<I + 1, N>::print(tuple);
+  }
+};
+
+template <std::size_t N>
+struct tuple_printer<N, N>
+{
+  template <typename Tuple>
+  static void print(Tuple const&)
+  {}
+};
 
 // Main function to print the tuple
 template <typename... Args>
 void print_tuple(std::tuple<Args...> const& tuple)
 {
-  print_tuple_impl(tuple, gst::detail::make_index_sequence<sizeof...(Args)>{});
+  tuple_printer<0, sizeof...(Args)>::print(tuple);
+  std::cout << '\n';
 }
 
 int main()
