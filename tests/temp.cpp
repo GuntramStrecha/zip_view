@@ -487,3 +487,23 @@ SCENARIO("zip_view copy and move traits reflect owning and ref-backed storage", 
     }
   }
 }
+
+SCENARIO("zip_view special members are implicitly deleted for move-only storage", "[temporaries]")
+{
+  GIVEN("an owning zip over a move-only container")
+  {
+    using move_only_zip = gst::ranges::zip_view<std::vector<std::unique_ptr<int>>>;
+
+    THEN("copy construction and assignment are deleted")
+    {
+      STATIC_REQUIRE(!std::is_copy_constructible<move_only_zip>::value);
+      STATIC_REQUIRE(!std::is_copy_assignable<move_only_zip>::value);
+    }
+
+    THEN("move construction and assignment remain available")
+    {
+      STATIC_REQUIRE(std::is_move_constructible<move_only_zip>::value);
+      STATIC_REQUIRE(std::is_move_assignable<move_only_zip>::value);
+    }
+  }
+}

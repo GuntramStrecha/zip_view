@@ -1426,9 +1426,9 @@ and `std::is_copy_constructible` results.
 
 ## Task 16: Default the `zip_view` special members
 
-- [ ] Priority: P0
-- [ ] Area: `include/zip_view.hpp`
-- [ ] Preconditions: Task 15
+- [x] Priority: P0
+- [x] Area: `include/zip_view.hpp`
+- [x] Preconditions: Task 15
 
 ### Description
 
@@ -1460,6 +1460,37 @@ C++23 `view_interface` provides it.)
   over move-only container (`std::vector<std::unique_ptr<int>>`).
 - `STATIC_REQUIRE(std::is_move_constructible<...>)` for the same.
 - `[VBASE]`.
+
+### Completion
+
+- Validation: Debug configure/build of ZipViewTests, ZipViewExamples, and
+  ZipViewCxx11Smoke clean; ctest passes 2/2; C++11 smoke exits 0; focused
+  `[temporaries]` passes 28 assertions in 10 test cases; full suite passes 787
+  assertions in 129 test cases; changed lines are clang-format clean and
+  `git diff --check` is clean; strict Clang 23 `-Weverything` passes on
+  `tests/temp.cpp` with baseline lifetime-safety suppressions and without
+  `-Wno-unsafe-buffer-usage`; strict C++11 clang++/g++ checks on
+  `tests/cxx11_smoke.cpp` pass; QA probes confirmed the new trait checks fail on
+  the pre-Task-15 header, verify nothrow move behavior, and match
+  `std::ranges::views::zip` for ref-backed copy/assignment; `zip_view` Steps
+  1-3 landed early in the Task 15 commit (`05c2a81`) and are preserved in
+  `1e3f7b6`, so `include/zip_view.hpp` has no Task 16 diff.
+- Gates: laudse advisory `Minimal. Ship.`; cpp-reviewer `APPROVED`
+  (non-blocking nits on combined coverage, pre-existing format line, and
+  bookkeeping); clean-code-reviewer `APPROVED` (Low notes on optional scenario
+  folding and title wording); qa-engineer `APPROVED` (non-blocking notes).
+- Accepted notes (non-blocking): optional folding of the move-only scenario
+  into the Task 15 scenario (move-only storage and assignment assertions kept
+  distinct); optional runtime move-construct/move-assign assertion for owning
+  move-only zips beyond compile-time traits; optional assertion on the
+  deduced `views::zip(std::move(v))` type (`zip_view<vector<unique_ptr<int>>&&>`,
+  same `owning_view` traits); pre-existing clang-format version mismatch in
+  `tests/temp.cpp:479-480` from Task 15/auto-format commit, while new lines are
+  format-clean; C++23 `owning_view` copyability deviation recorded outside
+  Task 16; GitLab CI unavailable locally.
+- Advisory: laudse reported test-only increase of 20 lines, zero production
+  lines, no header change; optional rule-of-zero note deferred; C++23
+  `owning_view` copyability deviation recorded; no findings.
 
 ---
 
