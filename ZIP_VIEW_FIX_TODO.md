@@ -2212,9 +2212,9 @@ Google Benchmark, even for test-only builds. This slows CI.
 
 ## Task 25: Fix duplicate Catch2 main
 
-- [ ] Priority: P2
-- [ ] Area: `tests/CMakeLists.txt`, `tests/main.cpp`
-- [ ] Preconditions: must be done together with Task 26 to avoid glob/main
+- [x] Priority: P2
+- [x] Area: `tests/CMakeLists.txt`, `tests/main.cpp`
+- [x] Preconditions: must be done together with Task 26 to avoid glob/main
   inconsistency.
 
 ### Description
@@ -2234,6 +2234,36 @@ Google Benchmark, even for test-only builds. This slows CI.
 
 - `cmake --build build --target ZipViewTests --parallel`.
 - `ctest --test-dir build --output-on-failure`.
+
+### Completion
+
+- Implementation: deleted the 14-line `tests/main.cpp` translation unit that
+  defined `CATCH_CONFIG_MAIN`; Catch2 v3 supplies the single `_main` through the
+  unchanged `Catch2::Catch2WithMain` link. `tests/CMakeLists.txt` was left on
+  its `GLOB_RECURSE` list for this phase, so the deleted file is naturally
+  excluded; Task 26 will replace it with an explicit list omitting both
+  `main.cpp` and `cxx11_smoke.cpp` and remove the dead `REMOVE_ITEM` special
+  case.
+- Validation: Debug configure and `cmake --build build --target ZipViewTests
+  --parallel` passed; `ctest --test-dir build --output-on-failure` passed 2/2;
+  `ZipViewTests` passed 871 assertions in 133 test cases; `ZipViewCxx11Smoke`
+  and `ZipViewExamples` exited 0; the binary links one `_main` from
+  `libCatch2Maind.a`; a fresh disconnected configure/build linked the 12 test
+  object files without `main.cpp.o` or `cxx11_smoke.cpp.o`.
+- Gates: laudse advisory `Minimal. Ship.` (pure deletion, nothing to replace);
+  cpp-reviewer `APPROVED` (single Catch2 entry point, builds clean);
+  clean-code-reviewer `APPROVED` (Critical/High/Medium none); qa-engineer
+  `APPROVED` (no blocking findings).
+- Accepted notes (non-blocking): Task 25 was handled sequentially before Task 26
+  so the intermediate commit is self-consistent; the Task 26 precondition
+  remains mandatory before merge (explicit list omits `main.cpp` and
+  `cxx11_smoke.cpp`, dead `REMOVE_ITEM` removed with rationale kept as a
+  comment, and the "would shadow Catch2WithMain" comment reworded). Orphan
+  `main.cpp.o`/`cxx11_smoke.cpp.o` objects in an existing build directory are
+  harmless and excluded from the link line. MSVC and GitLab CI were not run
+  locally; coverage was not exercised.
+- Advisory: laudse confirmed no further cut; tests/ now contain one `main` in
+  `tests/cxx11_smoke.cpp`, kept on its own C++11 target.
 
 ---
 
