@@ -13,13 +13,23 @@
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <iterator>
 #include <list>
 #include <memory>
+#include <ranges>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
 using namespace std::string_literals;
+
+namespace
+{
+template <typename Keys, typename Payloads, typename KeyToPayload>
+void assert_pairs_match(Keys const& keys, Payloads const& payloads, KeyToPayload key_to_payload)
+{ REQUIRE(std::ranges::equal(payloads, keys | std::views::transform(key_to_payload))); }
+} // namespace
 
 SCENARIO("std::adjacent_find works on zip_view", "[algorithms][find]")
 {
@@ -631,6 +641,8 @@ SCENARIO("zip_view zips three containers and applies for_each", "[algorithms]")
       THEN("the first elements are doubled while others remain unchanged")
       {
         REQUIRE(v1 == std::array<int, 3>{2, 4, 6});
+        REQUIRE(v2 == std::vector<float>{4.1F, 5.2F, 6.3F, 7.4F});
+        REQUIRE(v3 == std::list<char>{'a', 'b', 'c', 'd', 'e'});
       }
     }
   }
@@ -673,6 +685,8 @@ SCENARIO("zip_view zips three containers and fills", "[algorithms]")
       THEN("the containers are filled with the specified values")
       {
         REQUIRE(v1 == std::array<int, 3>{0, 0, 0});
+        REQUIRE(v2 == std::vector<float>{0.0F, 0.0F, 0.0F, 7.4F});
+        REQUIRE(v3 == std::list<char>{'z', 'z', 'z', 'd', 'e'});
       }
     }
   }
@@ -688,15 +702,22 @@ SCENARIO("zip_view zips three containers and fills with a generator", "[algorith
 
     WHEN("we fill the zipped view with a generator")
     {
-      auto generator = [n = 1]() mutable { return std::make_tuple(n++, 0.0F, ' '); };
-      auto zip       = gst::ranges::views::zip(v1, v2, v3);
-      auto end       = std::ranges::generate(zip, generator);
+      auto generator = [n = 1]() mutable
+      {
+        int const current = n++;
+        return std::make_tuple(
+          current, static_cast<float>(current) + 0.5F, static_cast<char>('a' + current - 1));
+      };
+      auto zip = gst::ranges::views::zip(v1, v2, v3);
+      auto end = std::ranges::generate(zip, generator);
 
       THEN("the returned iterator points to the end of the range") { REQUIRE(end == zip.end()); }
 
       THEN("the containers are filled with generated values")
       {
         REQUIRE(v1 == std::array<int, 3>{1, 2, 3});
+        REQUIRE(v2 == std::vector<float>{1.5F, 2.5F, 3.5F, 0.0F});
+        REQUIRE(v3 == std::list<char>{'a', 'b', 'c', ' ', ' '});
       }
     }
   }
@@ -1128,6 +1149,12 @@ SCENARIO("std::nth_element works on random access zip_view", "[algorithms][nth_e
         REQUIRE(keys[3] == 5);
         REQUIRE(values[3] == '5');
       }
+
+      THEN("all payloads remain associated with their original keys")
+      {
+        auto char_for_key = [](int const key) -> char { return static_cast<char>('0' + key); };
+        assert_pairs_match(keys, values, char_for_key);
+      }
     }
   }
 }
@@ -1190,6 +1217,19 @@ SCENARIO("std::partition works on zip_view", "[algorithms][partition]")
         auto is_odd_val  = [](auto const arg) { return arg % 2 != 0; };
         REQUIRE(std::ranges::all_of(v1.begin(), std::next(v1.begin(), 3), is_even_val));
         REQUIRE(std::ranges::all_of(std::next(v1.begin(), 3), v1.end(), is_odd_val));
+      }
+
+      THEN("all payloads remain associated with their original keys")
+      {
+        auto name_for_key = [](int const key) -> std::string
+        {
+          std::array<std::string_view, 6> const names{"one", "two", "three", "four", "five", "six"};
+          return std::string{names.at(static_cast<std::size_t>(key - 1))};
+        };
+        auto short_for_key = [](int const key) -> short
+        { return static_cast<short>('a' + key - 1); };
+        assert_pairs_match(v1, v2, name_for_key);
+        assert_pairs_match(v1, v3, short_for_key);
       }
     }
   }
@@ -1382,6 +1422,9 @@ SCENARIO("Using std::for_each on nested zip_views", "[zip_view][nested][algo]")
     auto [zip_end2, _2] = std::ranges::for_each(nested, multiply_first_by_10);
     REQUIRE(zip_end2 == nested.end());
     REQUIRE(v1 == std::vector<int>{10, 20, 30});
+    REQUIRE(v2 == std::vector<int>{4, 5, 6});
+    REQUIRE(v3 == std::vector<int>{7, 8, 9});
+    REQUIRE(v4 == std::vector<int>{10, 11, 12});
   }
 }
 
@@ -1570,7 +1613,9 @@ SCENARIO("For-each on inline temporary nested zip_views", "[zip_view][nested][al
     };
     std::ranges::for_each(gst::ranges::views::zip(gst::ranges::views::zip(v1, v2), v4),
                           tmp_double_second);
+    REQUIRE(v1 == std::vector<int>{1, 2, 3, 4});
     REQUIRE(v2 == std::vector<int>{20, 40, 60, 80});
+    REQUIRE(v4 == std::vector<int>{5, 6, 7, 8});
   }
 }
 

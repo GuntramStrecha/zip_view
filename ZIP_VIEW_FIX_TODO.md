@@ -1827,9 +1827,9 @@ sentinel iterator design, this is feasible.
 
 ## Task 20: Verify all components in mutating algorithm tests
 
-- [ ] Priority: P1
-- [ ] Area: `tests/algo.cpp`
-- [ ] Preconditions: Tasks 6, 18
+- [x] Priority: P1
+- [x] Area: `tests/algo.cpp`
+- [x] Preconditions: Tasks 6, 18
 
 ### Description
 
@@ -1864,6 +1864,41 @@ partitioning of other ranges could pass unnoticed.
 
 - `[algorithms]` filter passes.
 - `[VBASE]`.
+
+### Completion
+
+- Validation: `git clang-format --diff --staged` and `git diff --cached --check`
+  clean; build of ZipViewTests, ZipViewExamples, and ZipViewCxx11Smoke succeeds;
+  ctest passes 2/2; focused `[algorithms]` passes 213 assertions in 47 test
+  cases; full ZipViewTests passes 863 assertions in 132 test cases;
+  ZipViewCxx11Smoke and ZipViewExamples exit 0; strict PATH clang++ 23.1.8
+  C++23 `-Weverything` baseline-suppression compile of `tests/algo.cpp` passes
+  without `-Wno-unsafe-buffer-usage`; strict C++11 clang++/g++ checks on
+  `tests/cxx11_smoke.cpp` pass.
+- Gates: laudse advisory `Minimal. Ship.` (round 1 `Simplify` applied: helper
+  body uses `std::ranges::equal` with `std::views::transform`; `<iterator>`
+  restored alongside `<ranges>` after C++ gate; optional nth_element
+  `values[3]` check kept); cpp-reviewer `APPROVED` after round 1
+  `CHANGES_REQUESTED` (added all-component assertions for three-container
+  `for_each` and nested/temporary nested `for_each` scenarios; restored
+  `<iterator>`; optional `string_view`/`.at` nit applied); clean-code-reviewer
+  `APPROVED` (Medium/Low notes); qa-engineer `APPROVED` (no blocking findings).
+- Accepted notes (non-blocking): helper parameter `KeyToPayload` is generic
+  instead of the plan's illustrative `std::function<int(int)>`, allowing string,
+  float, char, and short payload mappings; `assert_pairs_match` reports bare
+  false on mismatch (weaker diagnostics, noted by cpp and clean-code);
+  clean-code Low notes (name_for_key rebuilds its `std::string_view` array per
+  call, helper name, duplicate THEN title harmless); nth_element
+  payload-association check is an extra beyond the plan's named scenarios;
+  QA optional coverage notes (partition/nth_element oracle does not assert key
+  multiset uniqueness; partial_sort/unique unspecified tails; multi-component
+  `std::ranges::move` not exercised; plain `std::ranges::copy` absent); MSVC and
+  GitLab CI unavailable locally; `[VBASE]` is plan shorthand for
+  configure/build/ctest/examples/smoke, not a Catch2 tag.
+- Advisory: laudse round 1 simplification applied (helper loop replaced with
+  `std::ranges::equal` + `std::views::transform`, `<iterator>` to `<ranges>`
+  later restored for IWYU); no remaining cuts; kept optional nth_element
+  `values[3]` assertion.
 
 ---
 
