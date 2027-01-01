@@ -41,7 +41,9 @@ SCENARIO("zip_view over a mutable-only range supports non-const iteration", "[co
       }
 
       THEN("const iteration stays available through shallow ref_view constness")
-      { STATIC_REQUIRE(gst::detail::has_const_begin_end<decltype(zipped)>::value); }
+      {
+        STATIC_REQUIRE(gst::detail::has_const_begin_end<decltype(zipped)>::value);
+      }
     }
   }
 
@@ -59,7 +61,9 @@ SCENARIO("zip_view over a mutable-only range supports non-const iteration", "[co
       }
 
       THEN("const iteration is not instantiated")
-      { STATIC_REQUIRE(!gst::detail::has_const_begin_end<decltype(zipped)>::value); }
+      {
+        STATIC_REQUIRE(!gst::detail::has_const_begin_end<decltype(zipped)>::value);
+      }
     }
   }
 

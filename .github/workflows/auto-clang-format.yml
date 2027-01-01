@@ -1,24 +1,24 @@
 name: auto-clang-format
 on:
-  - push
-  - pull_request
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
 
 jobs:
-  build:
+  format:
     runs-on: ubuntu-latest
 
     steps:
     - uses: actions/checkout@v4
-    - uses: DoozyX/clang-format-lint-action@v0.13
+    - name: Check formatting
+      uses: DoozyX/clang-format-lint-action@v0.13
       with:
         source: '.'
         exclude: './_deps ./third_party ./external'
         extensions: 'h,cpp,hpp'
-        inplace: True
-    - uses: EndBug/add-and-commit@v9
-      with:
-        author_name: Clang Robot
-        author_email: robot@example.com
-        message: ':art: Committing clang-format changes'
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # Pinned: clang-format 18 and 23 disagree on .clang-format; CI and the
+        # pre-commit hook must agree (.pre-commit-config.yaml rev: v18.1.8).
+        clangFormatVersion: '18.1.8'
+        # Check only: report a diff and fail, never rewrite the tree.
+        inplace: false

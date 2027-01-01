@@ -314,10 +314,14 @@ public:
   auto end() -> decltype(std::end(container_)) { return std::end(container_); }
   template <typename U = Container>
   auto begin() const -> decltype(std::begin(std::declval<U const&>()))
-  { return std::begin(container_); }
+  {
+    return std::begin(container_);
+  }
   template <typename U = Container>
   auto end() const -> decltype(std::end(std::declval<U const&>()))
-  { return std::end(container_); }
+  {
+    return std::end(container_);
+  }
 };
 
 template <typename T>
@@ -474,7 +478,9 @@ public:
   }
 
   friend auto swap(zip_reference a, zip_reference b) -> void
-  { swap_impl(a, b, make_index_sequence<sizeof...(Refs)>{}); }
+  {
+    swap_impl(a, b, make_index_sequence<sizeof...(Refs)>{});
+  }
 };
 
 template <typename IterTuple, typename Seq>
@@ -992,7 +998,9 @@ private:
 
   template <bool B = const_iterable, typename std::enable_if<B, int>::type = 0, std::size_t... Is>
   auto begin_impl(detail::index_sequence<Is...>, std::true_type) const -> const_itr
-  { return const_itr(iterators_const(std::get<Is>(views_).begin()...)); }
+  {
+    return const_itr(iterators_const(std::get<Is>(views_).begin()...));
+  }
 
   template <bool B = const_iterable, typename std::enable_if<B, int>::type = 0, std::size_t... Is>
   auto begin_impl(detail::index_sequence<Is...>, std::false_type) const -> const_itr
@@ -1067,11 +1075,15 @@ public:
 
   template <bool B = const_iterable, typename std::enable_if<B, int>::type = 0>
   auto begin() const -> const_itr
-  { return begin_impl(INDICES, const_cheap_tag{}); }
+  {
+    return begin_impl(INDICES, const_cheap_tag{});
+  }
   auto begin() -> iterator { return begin_impl(INDICES, mutable_cheap_tag{}); }
   template <bool B = const_iterable, typename std::enable_if<B, int>::type = 0>
   auto end() const -> const_itr
-  { return end_impl(INDICES, const_cheap_tag{}); }
+  {
+    return end_impl(INDICES, const_cheap_tag{});
+  }
   auto end() -> iterator { return end_impl(INDICES, mutable_cheap_tag{}); }
   template <typename V                                                            = storage_tuple,
             typename std::enable_if<detail::all_views_sized<V>::value, int>::type = 0>
@@ -1084,7 +1096,9 @@ public:
 
   template <bool B = const_iterable, typename std::enable_if<B, int>::type = 0>
   auto front() const -> const_references
-  { return *begin(); }
+  {
+    return *begin();
+  }
   auto front() -> references { return *begin(); }
 
   template <bool B = const_cheap_tag::value, typename std::enable_if<B, int>::type = 0>
@@ -1203,8 +1217,10 @@ struct tuple_element<I, gst::detail::zip_reference<Refs...>>
 #if __cplusplus > 202002L || (defined(_MSVC_LANG) && _MSVC_LANG > 202002L)
 template <typename... Refs,
           typename... UTypes,
-          template <typename> class TQual,
-          template <typename> class UQual>
+          template <typename>
+          class TQual,
+          template <typename>
+          class UQual>
 struct basic_common_reference<gst::detail::zip_reference<Refs...>,
                               std::tuple<UTypes...>,
                               TQual,
@@ -1215,8 +1231,10 @@ struct basic_common_reference<gst::detail::zip_reference<Refs...>,
 
 template <typename... UTypes,
           typename... Refs,
-          template <typename> class TQual,
-          template <typename> class UQual>
+          template <typename>
+          class TQual,
+          template <typename>
+          class UQual>
 struct basic_common_reference<std::tuple<UTypes...>,
                               gst::detail::zip_reference<Refs...>,
                               TQual,
@@ -1227,8 +1245,10 @@ struct basic_common_reference<std::tuple<UTypes...>,
 
 template <typename... Refs1,
           typename... Refs2,
-          template <typename> class TQual,
-          template <typename> class UQual>
+          template <typename>
+          class TQual,
+          template <typename>
+          class UQual>
 struct basic_common_reference<gst::detail::zip_reference<Refs1...>,
                               gst::detail::zip_reference<Refs2...>,
                               TQual,

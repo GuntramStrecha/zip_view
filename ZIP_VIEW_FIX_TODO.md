@@ -2550,9 +2550,9 @@ The workflow references undefined `matrix.os` and
 
 ## Task 29: Make auto-format workflow check-only on PRs
 
-- [ ] Priority: P2
-- [ ] Area: `.github/workflows/auto-clang-format.yml`
-- [ ] Preconditions: none
+- [x] Priority: P2
+- [x] Area: `.github/workflows/auto-clang-format.yml`
+- [x] Preconditions: none
 
 ### Description
 
@@ -2571,6 +2571,84 @@ PR. This fails on forks, creates noisy commits, and can trigger loops.
 
 - PR runs no longer attempt to commit.
 - A misformatted PR fails CI with a clear diff.
+
+### Completion
+
+- Implementation (`.github/workflows/auto-clang-format.yml`): the
+  `DoozyX/clang-format-lint-action@v0.13` step is now check-only
+  (`inplace: false`), which makes the action's `run-clang-format.py`
+  print a unified diff and exit 1 rather than rewrite files. The
+  `EndBug/add-and-commit` step and its `GITHUB_TOKEN` env are
+  removed, so no commit or push path remains. Triggers are narrowed to
+  `main` for `push` and `pull_request` to match the sibling workflows,
+  the job id is `format`, the lint step is named
+  `Check formatting`, and both the pinned version and the check-only
+  flag carry why-comments.
+- Version pin: the action's `clangFormatVersion` input is pinned to
+  `'18.1.8'` (the Docker image at `@v0.13` ships clang-format 5
+  through 18.1.8; the default `'18'` is a symlink) and
+  `.pre-commit-config.yaml` now uses
+  `pre-commit/mirrors-clang-format` `rev: v18.1.8` (pip installs
+  `clang-format==18.1.8`) in place of the `pocc/pre-commit-hooks`
+  clang-format hook, which used whatever `clang-format` was on PATH.
+  Developer and CI formatting therefore agree by version.
+- Reformat: six tracked C/C++ files (`include/zip_view.hpp`,
+  `tests/algo.cpp`, `tests/const.cpp`, `tests/cxx11_smoke.cpp`,
+  `tests/edge.cpp`, `tests/input.cpp`) were reformatted with
+  clang-format 18.1.8 so the new check passes. Whitespace-stripped
+  token md5 equals HEAD for all six: formatting only, no semantic
+  change. The repo `.clang-format` and the local CMake `clang-format`
+  target are unchanged.
+- Validation: clang-format 18.1.8 (`--dry-run --Werror --style=file`)
+  fails 0 of 21 tracked `*.cpp`/`*.hpp` files, using both the CI wheel
+  binary and the pre-commit hook environment binary (both report
+  18.1.8). `pre-commit validate-config` passes and
+  `pre-commit run clang-format --all-files` passes without modifying
+  the tree. Both YAML files parse (ruby `YAML.load_file`): the
+  workflow has jobs `["format"]` and the expected `with:` inputs.
+  Simulating the action's own `run-clang-format.py` on a clean copy:
+  `--inplace False` prints `Processing 21 files` and exits 0 on the
+  formatted tree, and exits 1 with a `--- original` / `+++ reformatted`
+  diff on a misformatted probe without modifying it; `--inplace True`
+  still rewrites files (the old behavior). `cmake --build build
+  --target ZipViewTests ZipViewExamples ZipViewCxx11Smoke --parallel`
+  rc=0; ctest 2/2 passed; `ZipViewTests` 871 assertions in 133 cases
+  rc=0; `ZipViewCxx11Smoke` exit 0; `ZipViewExamples` exit 0. Strict
+  C++11 `-Wall -Wextra -Werror -Iinclude -fsyntax-only
+  tests/cxx11_smoke.cpp` passes under `/usr/bin/c++` and `g++`; strict
+  `clang++ -std=c++23 -Weverything -Werror` syntax checks pass for
+  `tests/algo.cpp`, `tests/const.cpp`, `tests/input.cpp`,
+  `tests/edge.cpp`. `git diff --cached --check` clean.
+- Gates: laudse `Minimal. Ship.` (three rounds, final pin round
+  endorsing the mirrors swap as the fix rather than scope creep);
+  C++ gate `APPROVED` (round 2, after the pin added reproducible
+  18.1.8 evidence); clean-code `APPROVED` (round 2, after job rename,
+  step name, and why-comments); QA `APPROVED`.
+- Accepted notes: the plan step 2's "make the format check a required
+  status check" is a GitHub branch-protection setting, not a repo
+  file, so it remains a manual follow-up (the check context is
+  `format`; an older `build` check must be retired). A config-only
+  reconciliation of clang-format 18 vs 23 was measured and rejected:
+  `AfterFunction=false` + `AlignAfterOpenBracket=AlwaysBreak` +
+  `AlignOperands=DontAlign` would cut divergence from 12 files to 3
+  but costs a ~3205-line whole-repo reformat and still leaves 3 files
+  whose differences are version-hardcoded (`int(&)[3]` spacing,
+  `noexcept(...) -> trailing`, template-template wrapping, macro-call
+  wrapping), none reachable by any of ~75 knob/value combinations
+  tried; pinning 18.1.8 avoids both. Follow-ups recorded, not done:
+  `CMakeLists.txt` `find_program(CLANG_FORMAT_EXE ...)` stays
+  unpinned, so a developer machine with clang-format 23 can reformat
+  differently; `@v0.13` is a mutable tag (SHA pin optional); hook and
+  workflow file-selection differ (`h,cpp,hpp` vs `\.(cpp|hpp)$`);
+  `workflow_dispatch` / `types:` parity with sibling workflows;
+  workflow `name: auto-clang-format` overstates the check-only
+  behavior. GitHub Actions cannot be executed locally and no GitLab CI
+  is configured, so the Docker image path is verified from upstream
+  contents rather than by a live run.
+- Advisory: laudse confirmed the `inplace: false` flip, the removal of
+  `EndBug/add-and-commit`, and the pin as the minimal correct change;
+  optional note that `inplace: false` is the action's default and could
+  be omitted, kept as a visible statement of check-only intent.
 
 ---
 

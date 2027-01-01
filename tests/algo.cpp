@@ -28,7 +28,9 @@ namespace
 {
 template <typename Keys, typename Payloads, typename KeyToPayload>
 void assert_pairs_match(Keys const& keys, Payloads const& payloads, KeyToPayload key_to_payload)
-{ REQUIRE(std::ranges::equal(payloads, keys | std::views::transform(key_to_payload))); }
+{
+  REQUIRE(std::ranges::equal(payloads, keys | std::views::transform(key_to_payload)));
+}
 } // namespace
 
 SCENARIO("std::adjacent_find works on zip_view", "[algorithms][find]")

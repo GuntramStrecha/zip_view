@@ -74,9 +74,13 @@ public:
       return tmp;
     }
     auto operator==(iterator const& other) const -> bool
-    { return values_ == other.values_ && index_ == other.index_; }
+    {
+      return values_ == other.values_ && index_ == other.index_;
+    }
     [[maybe_unused]] auto operator!=(iterator const& other) const -> bool
-    { return !(*this == other); }
+    {
+      return !(*this == other);
+    }
 
   private:
     std::vector<int> const* values_     = nullptr;
@@ -165,7 +169,9 @@ SCENARIO("zip_view supports input-only ranges", "[input]")
       }
 
       THEN("the input elements are visited exactly once")
-      { REQUIRE(visited == std::vector<int>{4, 5, 6}); }
+      {
+        REQUIRE(visited == std::vector<int>{4, 5, 6});
+      }
     }
 
     WHEN("front() is called before any iteration")

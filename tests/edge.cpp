@@ -668,7 +668,9 @@ SCENARIO("zip_view reference assignability follows shallow constness", "[const_c
     auto const zipped = gst::ranges::views::zip(std::vector<int>{1, 2, 3});
 
     THEN("the reference is not assignable")
-    { STATIC_REQUIRE(!std::is_assignable<ref_t<decltype(zipped)>, int>::value); }
+    {
+      STATIC_REQUIRE(!std::is_assignable<ref_t<decltype(zipped)>, int>::value);
+    }
   }
 }
 

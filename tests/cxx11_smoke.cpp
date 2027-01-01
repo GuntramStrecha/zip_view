@@ -278,7 +278,9 @@ struct smoke_proxy_less
 {
   template <typename A, typename B>
   bool operator()(A const& a, B const& b) const
-  { return std::get<1>(a) < std::get<1>(b); }
+  {
+    return std::get<1>(a) < std::get<1>(b);
+  }
 };
 
 // Proxy assignment and classic std::sort over vector<bool> components in C++11.
