@@ -7,6 +7,7 @@
 #include <memory>
 #include <ranges>
 #include <tuple>
+#include <type_traits>
 #include <vector>
 
 #ifdef __clang__
@@ -464,5 +465,23 @@ SCENARIO("Range-based for on stored nested zip_views", "[zip_view][nested][temp]
 
     REQUIRE(v1 == std::vector<int>{15, 25, 35});
     REQUIRE(v4 == std::vector<int>{110, 120, 130});
+  }
+}
+
+SCENARIO("zip_view copy and move traits reflect owning and ref-backed storage", "[temporaries]")
+{
+  GIVEN("ref-backed and owning zip_views")
+  {
+    using ref_zip    = gst::ranges::zip_view<std::vector<int>&, std::vector<int>&>;
+    using owning_zip = gst::ranges::zip_view<std::vector<int>, std::vector<int>>;
+
+    THEN("ref-backed zip_views stay copyable")
+    { STATIC_REQUIRE(std::is_copy_constructible<ref_zip>::value); }
+
+    THEN("owning zip_views are move-only")
+    {
+      STATIC_REQUIRE(!std::is_copy_constructible<owning_zip>::value);
+      STATIC_REQUIRE(std::is_move_constructible<owning_zip>::value);
+    }
   }
 }

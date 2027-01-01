@@ -289,17 +289,13 @@ public:
     : container_(std::move(c))
   {}
 
-  owning_view(owning_view const& other) noexcept(
-    std::is_nothrow_copy_constructible<Container>::value)
-    : container_(other.container_)
-  {}
+  owning_view(owning_view const&) = delete;
   owning_view(owning_view&& other) noexcept(std::is_nothrow_move_constructible<Container>::value)
     : container_(std::move(other.container_))
   {}
 
   // Assignment replaces the owned container
-  owning_view& operator=(owning_view const& other) noexcept(
-    std::is_nothrow_copy_assignable<Container>::value) = default;
+  owning_view& operator=(owning_view const&) = delete;
   owning_view& operator=(owning_view&& other) noexcept(
     std::is_nothrow_move_assignable<Container>::value) = default;
 
@@ -885,17 +881,11 @@ public:
     : views_(detail::view_t<Cs>(std::forward<Cs>(containers))...)
   {}
 
-  zip_view(zip_view const& other) noexcept(std::is_nothrow_copy_constructible<storage_tuple>::value)
-    : views_(other.views_)
-  {}
-  zip_view(zip_view&& other) noexcept(std::is_nothrow_move_constructible<storage_tuple>::value)
-    : views_(std::move(other.views_))
-  {}
-  ~zip_view() = default;
-  zip_view& operator=(zip_view const& other) noexcept(
-    std::is_nothrow_copy_assignable<storage_tuple>::value) = default;
-  zip_view& operator=(zip_view&& other) noexcept(
-    std::is_nothrow_move_assignable<storage_tuple>::value) = default;
+  zip_view(zip_view const&)            = default;
+  zip_view(zip_view&&)                 = default;
+  ~zip_view()                          = default;
+  zip_view& operator=(zip_view const&) = default;
+  zip_view& operator=(zip_view&&)      = default;
 
   explicit operator bool() const { return !empty(); }
   template <typename V = iterators_const,

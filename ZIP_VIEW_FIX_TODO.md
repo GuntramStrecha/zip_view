@@ -1348,9 +1348,9 @@ Restricting `back()` to the cheap path is D6.
 
 ## Task 15: Make `owning_view` move-only
 
-- [ ] Priority: P0
-- [ ] Area: `include/zip_view.hpp`, `tests/temp.cpp`
-- [ ] Preconditions: none (can run in parallel with iterator work)
+- [x] Priority: P0
+- [x] Area: `include/zip_view.hpp`, `tests/temp.cpp`
+- [x] Preconditions: none (can run in parallel with iterator work)
 
 ### Description
 
@@ -1386,6 +1386,41 @@ and `std::is_copy_constructible` results.
 - Grep tests for assignment of owning zips and update them to use
   move-construction or in-place direct construction.
 - `[temporaries]` filter passes.
+
+### Completion
+
+- Validation: Debug configure/build of `ZipViewTests`, `ZipViewExamples`,
+  and `ZipViewCxx11Smoke` is clean; `ctest` passes 2/2; the C++11 smoke
+  binary exits 0; focused `[temporaries]` passes 24 assertions in 9 test
+  cases; the full suite passes 783 assertions in 128 test cases; changed
+  lines are clang-format clean and `git diff --check` is clean; strict
+  Clang 23 `-Weverything` on `tests/temp.cpp` passes with project and
+  lifetime-safety suppressions (without `-Wno-unsafe-buffer-usage`);
+  strict C++11 clang++/g++ checks pass; QA trait and negative-compile
+  probes confirm ref-backed zips remain copyable/copy-assignable/movable,
+  owning zips have copy constructor and copy assignment deleted while
+  move/noexcept behavior is preserved, `ref_view` stays copyable,
+  conditional `noexcept` is preserved for throwing-move containers, and
+  behavior matches `std::ranges::views::zip`.
+- Gates: laudse advisory `Minimal. Ship.`; cpp-reviewer APPROVED (nits:
+  optional GIVEN/WHEN/THEN shape and runtime move check); clean-code-reviewer
+  APPROVED (Medium/Low notes); qa-engineer APPROVED (non-blocking notes).
+- Accepted notes (non-blocking): optional in-tree assertions for
+  `!is_copy_assignable` / `is_move_assignable` (and ref-backed
+  assignability) were not added, though QA verified deletion via negative
+  compile probes; optional comment placement/reword near the deleted
+  `owning_view` copy assignment; hardcoded trait expectations were kept
+  instead of comparing to `std::ranges`; optional rule-of-zero removal of
+  the five explicit `= default` `zip_view` special members was deferred to
+  preserve Task 16's prescribed form; strict Clang 23 evidence requires
+  existing baseline suppressions; the pre-existing
+  `benchmarks/nest.cpp:337` compile failure is unrelated; Task 16 Steps
+  1-3 were applied early in Task 15 to make the owning zip trait truthful,
+  and Task 16's move-only-container validation and plan bookkeeping remain
+  open.
+- Advisory: laudse reported net -0 lines required (net -5 optional via
+  rule-of-zero); early Task 16 special-member defaults are the minimum
+  needed for Task 15 trait assertions to be truthful.
 
 ---
 
