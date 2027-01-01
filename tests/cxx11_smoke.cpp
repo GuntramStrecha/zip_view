@@ -32,7 +32,7 @@ static void check(bool const condition, char const* const expression, int const 
   }
 }
 
-#define SMOKE_CHECK(expr) check(static_cast<bool>(expr), #expr, __LINE__)
+#define SMOKE_CHECK(expr) check((expr), #expr, __LINE__)
 
 // Lvalue zip over std::vector<int> (random-access components).
 static void smoke_lvalue_vector_zip()
@@ -66,8 +66,8 @@ static void smoke_lvalue_list_zip()
 
   SMOKE_CHECK(z.size() == static_cast<std::size_t>(2));
 
-  int const expected_a[] = {1, 2};
-  int const expected_b[] = {4, 5};
+  std::array<int, 2> const expected_a = {{1, 2}};
+  std::array<int, 2> const expected_b = {{4, 5}};
 
   std::size_t count = 0;
   // Cache end(): for non-random-access zips end() is O(n).

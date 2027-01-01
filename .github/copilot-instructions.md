@@ -12,7 +12,7 @@ cmake --build build
 ```
 
 Notes:
-- The library itself is header-only (`include/zip_view.hpp`); CMake primarily builds **tests**, **examples**, and **benchmarks**.
+- The library itself is header-only (`include/zip_view.hpp`); CMake primarily builds **tests** and **examples**. **Benchmarks** are opt-in via `-DZIP_VIEW_BUILD_BENCHMARKS=ON`.
 - Examples are compiled as **C++11**; tests/benchmarks require a **C++23** compiler.
 
 ### Run tests (CTest + Catch2)
@@ -42,7 +42,7 @@ Run a single Catch2 test scenario (filter by name or tag):
 Benchmarks should be built/run from a **Release** build (results are sensitive to optimization level):
 
 ```bash
-cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DZIP_VIEW_BUILD_BENCHMARKS=ON
 cmake --build build-release --target ZipViewBenchmark
 ./build-release/benchmarks/ZipViewBenchmark
 ```

@@ -63,7 +63,7 @@ endif()
 # Apply sanitizer flags to our own targets only, so the flags reach both
 # compilation and linking and third-party FetchContent targets stay untouched.
 if(ENABLE_SANITIZERS AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
-  foreach(ZIP_VIEW_SANITIZER_TARGET IN ITEMS ZipViewTests ZipViewExamples ZipViewBenchmark)
+  foreach(ZIP_VIEW_SANITIZER_TARGET IN ITEMS ZipViewTests ZipViewCxx11Smoke ZipViewExamples ZipViewBenchmark)
     if(TARGET ${ZIP_VIEW_SANITIZER_TARGET})
       target_compile_options(${ZIP_VIEW_SANITIZER_TARGET} PRIVATE
         -fsanitize=address,undefined -fno-omit-frame-pointer)

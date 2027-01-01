@@ -92,7 +92,9 @@ endif()
 
 # C++11 smoke target: exercises the public header in pure C++11 mode.
 # No Catch2: the file provides its own main() and uses a check() helper.
+# Held to the same project warning flags as the other targets.
 add_executable(ZipViewCxx11Smoke cxx11_smoke.cpp)
+target_compile_options(ZipViewCxx11Smoke PRIVATE ${PROJECT_COMPILE_OPTIONS})
 target_include_directories(ZipViewCxx11Smoke PRIVATE
   ${CMAKE_SOURCE_DIR}/include)
 set_target_properties(ZipViewCxx11Smoke PROPERTIES

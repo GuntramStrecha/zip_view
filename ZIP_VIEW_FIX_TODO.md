@@ -2424,6 +2424,8 @@ google-benchmark) and can break their builds.
 
   Flags now reach both compile and link of the project's own targets
   only, and the `if(TARGET ...)` guards handle any Task 24 combination.
+  (Updated in Task 32: the list also carries `ZipViewCxx11Smoke`, see
+  the Task 32 entry.)
 - `.github/workflows/tests.yaml`: added a `sanitizers` job
   (`ubuntu-latest`, `actions/checkout@v4`) that configures with
   `-DCMAKE_BUILD_TYPE=Debug -DENABLE_SANITIZERS=ON
@@ -2456,8 +2458,9 @@ google-benchmark) and can break their builds.
   `ZipViewCxx11Smoke` (required, since ctest registers it and would
   fail on a missing executable), and its Test step sets
   `UBSAN_OPTIONS` (required, since UBSan exits 0 by default);
-  `ZipViewCxx11Smoke` is intentionally not instrumented because the
-  plan names only `ZipViewTests`/examples/benchmarks; the root-level
+  (corrected in Task 32: `ZipViewCxx11Smoke` was initially left out of
+  the sanitizer target list although the job builds it, and is now
+  instrumented, compile and link); the root-level
   target list and the `option()` placement inside the compiler guard
   are kept as the plan prescribes; the CI job's style differs from
   the sibling `build` job (hardcoded `build`, no `--config`, `env:`
@@ -2982,9 +2985,9 @@ not be used to apply a count to a concept-random-access iterator.
 
 ## Task 32: Final regression and cleanup pass
 
-- [ ] Priority: P0 before merging the full fix set
-- [ ] Area: entire repo
-- [ ] Preconditions: every other task
+- [x] Priority: P0 before merging the full fix set
+- [x] Area: entire repo
+- [x] Preconditions: every other task
 
 ### Description
 
@@ -3044,3 +3047,134 @@ benchmark regressions on the cheap path.
   comparing `gst`/`std` ratios, since absolute numbers drift between runs.
 - `benchmarks/nest.cpp:337` stopped being a "pre-existing" failure once
   Task 33 fixed the root cause: the benchmark target now builds fully.
+
+### Completion
+
+- Validation (run at HEAD `b0a9c57`, after Task 33):
+  - Step 1 `[VBASE]`: configure rc=0; build of `ZipViewTests`,
+    `ZipViewExamples`, `ZipViewCxx11Smoke` rc=0; `ctest` 2/2;
+    `./build/tests/ZipViewTests` 935 assertions in 139 test cases (was
+    871/133 before Task 33); smoke and examples exit 0.
+  - Step 2 filters: `[temporaries]` 28 assertions/10 cases,
+    `[iterator_category]` 65/9, `[algorithms]` 213/47, `[input]` 23/1,
+    `[proxy]` 36/1, `[traits]` 69/9, `[constraints]` 3/1 — all pass;
+    `[extension]` "No tests ran" (see the Notes above).
+  - Step 3 `ctest --test-dir build -R Cxx11Smoke` 1/1 passed.
+  - Step 4 every Step 4 grep 0 in `include/zip_view.hpp` and in
+    `examples/`; the only C++14+ `std::*_t` alias uses are
+    `std::common_reference_t` (lines 1276, 1290, 1304) inside the
+    C++23-only guard (`__cplusplus > 202002L || (defined(_MSVC_LANG) &&
+    _MSVC_LANG > 202002L)`, line 1264); `std::size_t` and
+    `std::ptrdiff_t` are C++11 and stay. No plain-`auto` return type: every
+    `auto` member function has a trailing return; the other `auto` uses
+    are two C++11 locals (`auto it = end();`, lines 1154 and 1161) and the
+    `static constexpr auto INDICES` variable (line 681), none of them
+    C++14-only; `/usr/bin/c++ -std=c++11 -Wall -Wextra -Werror -Iinclude
+    -fsyntax-only examples/example.cpp` rc=0.
+  - Step 5 `grep -rn 'gst::detail::' examples/ README.md` → 0 matches.
+  - Step 6 Release configure with `-DZIP_VIEW_BUILD_BENCHMARKS=ON
+    -DZIP_VIEW_BUILD_TESTS=OFF` rc=0; `--target ZipViewBenchmark` build
+    rc=0, 0 errors; full run rc=0. Baseline rebuilt from `3b0c532`
+    (`git archive` of `include/` + `benchmarks/`, standalone `-O3
+    -DNDEBUG`, same Google Benchmark v1.9.1 libs; baseline binary
+    `t32_base_bin2`, head binary
+    `<scratch>/t32_bench/benchmarks/ZipViewBenchmark`). Comparison: two
+    interleaved rounds of the two binaries, each full-suite with
+    `--benchmark_min_time=0.2s --benchmark_repetitions=3
+    --benchmark_format=json --benchmark_out=...`, artifacts
+    `t32_final_{b,h}{1,2}.json` in the scratch directory. Ratios are the
+    gate because Task 31 changed the accumulator types in `loop.cpp`,
+    `nest.cpp` and `temp.cpp`, so cross-tree absolute times are
+    confounded. Cheap path (nine benchmarks: `ZipConstruction`,
+    `ZipConstruction4Containers`, `ZipIterate`, `ZipIterate4Ranges`,
+    `ZipIteratorIncrement`, `ZipIteratorRandomAccess`, `ZipWithFind`,
+    `ZipWithSort`, `ZipWithTemporaries`): no `gst`/`std` ratio moves
+    more than ~5 % on the round averages, worst single-run pairing
+    +8.4 % (`ZipIteratorIncrement`), all inside the 10 % gate (ratios
+    baseline 0.77–1.08, head 0.82–1.01); the only absolute `gst` moves
+    above 10 % are
+    `ZipWithFind` +24 % and `ZipWithSort` +13 %, matched by their `std`
+    controls (+25 %, +21 %); all others ≤5 % — inside the 10 % gate.
+    Nested path (`iota_view` zips): ratios hold or improve
+    (`NestedZipIterate2x2` 1.50–1.54 → 1.01, `2x2x2` 1.04–1.07 → 1.03,
+    `DeepNestedZipIterate` 1.07 → 0.94–0.96, `NestedZipTransform`
+    1.02 → 0.99–1.02). Three nested benchmarks are excluded from the
+    ratio gate: `std` is dead-code-eliminated to 0.24 ns in the head
+    binary while `gst` loops, giving ratios of ≈54000x
+    (`BM_StdNestedZipAccumulate`, `gst` 0.24 ns → 13 µs), ≈50000x
+    (`BM_StdNestedZipForEach`, 0.24 ns → 12 µs) and ≈18700x
+    (`BM_StdNestedZipFindIf`, `gst` 24 µs → 4.5 µs). No benchmark uses
+    `std::list` or `std::forward_list` (grep 0), so the plan's
+    sentinel-path 30 % clause has no benchmarks to apply to.
+  - Step 7 `INDICES` remains a single in-class member (`static constexpr
+    auto INDICES = detail::make_index_sequence<...>{}`, line 681) with no
+    out-of-class definition; the Task 2 audit trigger (a link failure on
+    the C++11 smoke target) never fired and that target links and runs,
+    so the in-class form is the final state.
+  - Step 8 the `clang-format` target was not run (it resolves through
+    `find_program` to the PATH clang-format, which disagrees with the
+    pinned 18.1.8 and would rewrite 12 files); the pinned 18.1.8
+    `--dry-run --Werror --style=file` reports 0 failures across all
+    tracked `*.cpp`/`*.hpp`.
+  - Step 9 every README claim maps to a test: input-only support
+    (README line 15) → `tests/input.cpp`; zero-argument `views::zip()` →
+    `tests/empty.cpp`; `operator bool` → `tests/edge.cpp`; `vector<bool>`
+    value_type/reference → `tests/proxy.cpp`, `tests/algo.cpp`,
+    `tests/cxx11_smoke.cpp`; `back()`/`front()` → `tests/base.cpp`,
+    `tests/edge.cpp`, `tests/input.cpp`, `tests/temp.cpp`; `size()` →
+    `tests/size.cpp`; `operator[]` → `tests/edge.cpp`; weakest-category
+    and cheap-end traits → `tests/traits.cpp`; shortest-range stopping →
+    `tests/size.cpp`, `tests/temp.cpp`; `std::sort`/`ranges::sort` →
+    `tests/algo.cpp`; the C++11 smoke lives in `tests/cxx11_smoke.cpp`.
+- Review: Laudse round 2 `Minimal. Ship.`; C++ gate skipped for the
+  docs-only record; Clean Code `APPROVED`; QA round 1
+  `CHANGES_REQUESTED` (Step 6 benchmark record not reproducible from the
+  artifacts) → Step 6 restated from `t32_final_{b,h}{1,2}.json` → round 2
+  `APPROVED`.
+- Fix-forward from the whole-branch final verification (no test or
+  behaviour change; verified at the same HEAD plus these edits):
+  `CMakeLists.txt` now includes `ZipViewCxx11Smoke` in the sanitizer
+  target list (the `sanitizers` CI job built it uninstrumented);
+  `tests/CMakeLists.txt` holds the C++11 smoke target to
+  `${PROJECT_COMPILE_OPTIONS}` with a comment; `tests/cxx11_smoke.cpp`
+  drops the redundant `static_cast<bool>` in `SMOKE_CHECK` (GCC
+  `-Werror=useless-cast`) and uses `std::array<int, 2> const` for the two
+  expected values (Clang 23 `-Wunsafe-buffer-usage`); `AGENTS.md` and
+  `.github/copilot-instructions.md` pass `-DZIP_VIEW_BUILD_BENCHMARKS=ON`
+  for benchmark builds, stale since Task 24. Verified: build rc=0,
+  `ctest` 2/2, 935 assertions / 139 cases, smoke and examples exit 0; GCC
+  15 scratch configure compiles the smoke target with `-Werror` and 0
+  warnings; sanitizer scratch configure puts `-fsanitize=address,undefined`
+  into the smoke target's compile flags and link line; pinned
+  clang-format 18.1.8 dry run 0 failures; `git diff --check` clean.
+- Final verification gates (whole branch vs merge-base, run after the
+  fix-forward): C++ gate `APPROVED` (category predicates consistent,
+  gating agreement across nested and single-range zips, no test assertion
+  drifted from its name); Clean Code round 1 `CHANGES_REQUESTED` (the two
+  sanitizer/smoke Highs above) → fixed → round 2 `APPROVED`; QA
+  `APPROVED` (independently reproduced the docs, sanitizer and
+  warning-flag fixes); Laudse round 2 `Minimal. Ship.` after two of its
+  round-1 "unused helper" findings were withdrawn with grep evidence
+  (`has_size` pinned by `tests/size.cpp`, `is_at_least_input` by
+  `tests/traits.cpp`).
+- Accepted notes: follow-ups recorded from this pass — the `clang-format`
+  CMake target stays unpinned (Task 29); three nested benchmarks are
+  fragile to dead-code elimination (`NestedZipAccumulate`, `ForEach`,
+  `FindIf`, excluded from the ratio gate in Step 6); no benchmark uses
+  `std::list` or `std::forward_list`, so the plan's sentinel-path clause
+  is untested by benchmarks; `[extension]` and the baseline reconstruction
+  are in the Notes above; `INDICES` is covered by Step 7; benchmark drift
+  and the MSVC/CI limits are in Task 33's accepted notes. Follow-ups from
+  the final verification: `empty()` and `operator bool()` are the only
+  const accessors not gated on `const_iterable` (Task 17); `advance_one`
+  and `advance_iterator` duplicate the cast-and-`+=` shape, and the
+  `-Wunsafe-buffer-usage` pragma block repeats three times in the header;
+  the smoke comment about a non-random-access `end()` being O(n) is stale
+  after Task 33; `include/zip_view.hpp:721` cites a plan ID; the root
+  warning-flag switch does not match `AppleClang`, so local default builds
+  see no warnings; commits `61337d8`/`a0ecd57` (ARM runner labels, armhf
+  removal) are undocumented in the plan; dead `packaging_maintainer_mode`
+  matrix axis in CodeQL; unread `CLANG_TIDY_VERSION` env; one stale
+  `copilot-instructions.md` line about a benchmark reporter; the
+  auto-format workflow's `h,cpp,hpp` extensions differ from the
+  pre-commit hook's `\.(cpp|hpp)$`.

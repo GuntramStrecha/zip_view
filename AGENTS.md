@@ -16,7 +16,7 @@
 - Build examples: `cmake --build build --target ZipViewExamples --parallel`
 - Format C++ sources: `cmake --build build --target clang-format` or `pre-commit run -a`
 - Manual clang-tidy: configure with compile commands, then `clang-tidy -p build path/to/file.cpp`.
-- Benchmarks should use Release: `cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release && cmake --build build-release --target ZipViewBenchmark && ./build-release/benchmarks/ZipViewBenchmark`
+- Benchmarks should use Release: `cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DZIP_VIEW_BUILD_BENCHMARKS=ON && cmake --build build-release --target ZipViewBenchmark && ./build-release/benchmarks/ZipViewBenchmark`
 
 ## Verification Notes
 
