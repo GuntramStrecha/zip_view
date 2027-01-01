@@ -2269,10 +2269,10 @@ Google Benchmark, even for test-only builds. This slows CI.
 
 ## Task 26: Replace CMake source globbing with explicit lists
 
-- [ ] Priority: P2
-- [ ] Area: `tests/CMakeLists.txt`, `examples/CMakeLists.txt`,
+- [x] Priority: P2
+- [x] Area: `tests/CMakeLists.txt`, `examples/CMakeLists.txt`,
   `benchmarks/CMakeLists.txt`
-- [ ] Preconditions: Task 25 (coordinate to avoid `main.cpp` re-entry)
+- [x] Preconditions: Task 25 (coordinate to avoid `main.cpp` re-entry)
 
 ### Description
 
@@ -2302,6 +2302,47 @@ manual reconfigure.
 - Add a new test file in a follow-up and verify it is picked up only
   after editing the explicit list (proves the glob brittleness is
   gone).
+
+### Completion
+
+- Replaced `file(GLOB_RECURSE ...)` with explicit lists in all three
+  files: `ZIP_VIEW_TEST_SOURCES` (12 files, excludes `cxx11_smoke.cpp`
+  and the deleted `tests/main.cpp`), `ZIP_VIEW_EXAMPLE_SOURCES`
+  (`example.cpp`), `ZIP_VIEW_BENCHMARK_SOURCES` (6 files). The dead
+  `list(REMOVE_ITEM ... cxx11_smoke.cpp)` is removed and the exclusion
+  is now structural; the stale "shadow Catch2WithMain" comment was
+  reworded to say `cxx11_smoke.cpp` has its own `main()`. Sources are
+  relative names resolved via `CMAKE_CURRENT_SOURCE_DIR`. No
+  `CONFIGURE_DEPENDS` is needed since no glob remains in these files.
+- Validation: `cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug` rc=0;
+  build of `ZipViewTests`, `ZipViewExamples`, `ZipViewCxx11Smoke`
+  rc=0; ctest 2/2 passed; `ZipViewTests` 871 assertions in 133 cases;
+  smoke and examples exit 0. Test pickup probe: a probe
+  `tests/*.cpp` file on disk but absent from the list is not compiled
+  (no object, not in `build.make`); after adding it to
+  `ZIP_VIEW_TEST_SOURCES` it builds and its test runs; the probe was
+  removed and the suite passes 871/133 again. Benchmark probe with
+  `-DZIP_VIEW_BUILD_BENCHMARKS=ON -DZIP_VIEW_BUILD_TESTS=OFF
+  -DZIP_VIEW_BUILD_EXAMPLES=OFF` configures rc=0, compiles 5 benchmark
+  objects, and stops only at the pre-existing `benchmarks/nest.cpp:337`
+  error, which reproduces unchanged at HEAD without this change.
+  Coverage build (`-DCODE_COVERAGE=ON`) still configures, builds and
+  runs. Strict C++11 syntax checks of `tests/cxx11_smoke.cpp` pass with
+  `/usr/bin/c++` and `g++` (`-Wall -Wextra -Werror`).
+- Gates: laudse `Minimal. Ship.`; C++ gate skipped (only CMake files
+  changed, no C++ source or header); clean-code `APPROVED`; QA
+  `APPROVED`.
+- Accepted notes: the single-element `ZIP_VIEW_EXAMPLE_SOURCES` list is
+  kept for sibling consistency with the tests/benchmarks lists; the
+  optional "add new test files here" comment was not added; the root
+  `CMakeLists.txt:47` `file(GLOB_RECURSE ...)` for the `clang-format`
+  target is outside Task 26's area and left as-is; the
+  `benchmarks/nest.cpp:337` failure is pre-existing and unrelated;
+  orphan objects from `tests/main.cpp` and the probe remain only in the
+  existing `build/` directory and are never on the link line. MSVC and
+  GitLab CI were not run locally.
+- Advisory: laudse found nothing blocking and confirmed the lists match
+  the files on disk.
 
 ---
 

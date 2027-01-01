@@ -17,10 +17,17 @@ if(NOT TARGET benchmark::benchmark)
   FetchContent_MakeAvailable(benchmark)
 endif()
 
-file(GLOB_RECURSE ALL_BENCH_SOURCES "${CMAKE_SOURCE_DIR}/benchmarks/*.cpp")
+set(ZIP_VIEW_BENCHMARK_SOURCES
+  algo.cpp
+  ctor.cpp
+  iter.cpp
+  loop.cpp
+  nest.cpp
+  temp.cpp
+)
 
 # Add executables
-add_executable(ZipViewBenchmark ${ALL_BENCH_SOURCES})
+add_executable(ZipViewBenchmark ${ZIP_VIEW_BENCHMARK_SOURCES})
 
 # Apply project warning flags to our benchmark code, but exclude some that conflict with Google Benchmark
 target_compile_options(ZipViewBenchmark PRIVATE ${PROJECT_COMPILE_OPTIONS})

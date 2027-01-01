@@ -56,13 +56,24 @@ if(CODE_COVERAGE)
   endif()
 endif()
 
-file(GLOB_RECURSE ALL_TEST_SOURCES "${CMAKE_SOURCE_DIR}/tests/*.cpp")
-# The C++11 smoke file has its own main() and must not be part of the
-# Catch2 test binary (its main() would shadow Catch2WithMain).
-list(REMOVE_ITEM ALL_TEST_SOURCES "${CMAKE_SOURCE_DIR}/tests/cxx11_smoke.cpp")
+set(ZIP_VIEW_TEST_SOURCES
+  algo.cpp
+  base.cpp
+  const.cpp
+  constraints.cpp
+  edge.cpp
+  empty.cpp
+  input.cpp
+  iter.cpp
+  proxy.cpp
+  size.cpp
+  temp.cpp
+  traits.cpp
+)
 
-# Add executables
-add_executable(ZipViewTests ${ALL_TEST_SOURCES})
+# Add executables. cxx11_smoke.cpp is not listed here: it provides its own
+# main() and is built separately as the C++11 smoke target below.
+add_executable(ZipViewTests ${ZIP_VIEW_TEST_SOURCES})
 
 # Compile options
 target_compile_options(ZipViewTests PRIVATE ${PROJECT_COMPILE_OPTIONS})
