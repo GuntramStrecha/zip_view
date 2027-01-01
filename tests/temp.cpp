@@ -476,7 +476,9 @@ SCENARIO("zip_view copy and move traits reflect owning and ref-backed storage", 
     using owning_zip = gst::ranges::zip_view<std::vector<int>, std::vector<int>>;
 
     THEN("ref-backed zip_views stay copyable")
-    { STATIC_REQUIRE(std::is_copy_constructible<ref_zip>::value); }
+    {
+      STATIC_REQUIRE(std::is_copy_constructible<ref_zip>::value);
+    }
 
     THEN("owning zip_views are move-only")
     {

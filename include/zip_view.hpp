@@ -269,7 +269,9 @@ public:
   template <typename U = Container>
   auto size() const ->
     typename std::enable_if<is_c_array<U>::value || has_member_size<U>::value, std::size_t>::type
-  { return range_size(*container_); }
+  {
+    return range_size(*container_);
+  }
 
   auto begin() -> decltype(std::begin(*container_)) { return std::begin(*container_); }
   auto end() -> decltype(std::end(*container_)) { return std::end(*container_); }
@@ -304,7 +306,9 @@ public:
 
   template <typename U = Container>
   auto size() const -> typename std::enable_if<has_member_size<U>::value, std::size_t>::type
-  { return range_size(container_); }
+  {
+    return range_size(container_);
+  }
 
   auto begin() -> decltype(std::begin(container_)) { return std::begin(container_); }
   auto end() -> decltype(std::end(container_)) { return std::end(container_); }
@@ -891,11 +895,15 @@ public:
   template <typename V = iterators_const,
             typename std::enable_if<detail::all_random_access_iters<V>::value, int>::type = 0>
   auto operator[](typename iterator::difference_type const idx) const -> const_references
-  { return *(begin() + idx); }
+  {
+    return *(begin() + idx);
+  }
   template <typename V = iterators_mut,
             typename std::enable_if<detail::all_random_access_iters<V>::value, int>::type = 0>
   auto operator[](typename iterator::difference_type const idx) -> references
-  { return *(begin() + idx); }
+  {
+    return *(begin() + idx);
+  }
 
   auto begin() const -> const_iterator { return begin_impl(INDICES, const_cheap_tag{}); }
   auto begin() -> iterator { return begin_impl(INDICES, mutable_cheap_tag{}); }
@@ -904,7 +912,9 @@ public:
   template <typename V                                                            = storage_tuple,
             typename std::enable_if<detail::all_views_sized<V>::value, int>::type = 0>
   auto size() const -> std::size_t
-  { return size_impl(INDICES); }
+  {
+    return size_impl(INDICES);
+  }
 
   auto empty() const -> bool { return empty_impl(INDICES); }
 
@@ -929,7 +939,9 @@ public:
 private:
   template <std::size_t... Is>
   auto size_impl(detail::index_sequence<Is...>) const -> std::size_t
-  { return std::min({detail::range_size(std::get<Is>(views_))...}); }
+  {
+    return std::min({detail::range_size(std::get<Is>(views_))...});
+  }
 
   template <std::size_t... Is>
   auto empty_impl(detail::index_sequence<Is...>) const -> bool

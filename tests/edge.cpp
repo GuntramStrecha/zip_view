@@ -53,7 +53,7 @@ SCENARIO("zip_view operator[] is available only for random-access components", "
   GIVEN("random-access and non-random-access zips")
   {
     using ra_zip     = decltype(gst::ranges::views::zip(std::declval<std::vector<int>&>(),
-                                                        std::declval<std::vector<int>&>()));
+                                                    std::declval<std::vector<int>&>()));
     using non_ra_zip = decltype(gst::ranges::views::zip(std::declval<std::vector<int>&>(),
                                                         std::declval<std::list<double>&>()));
 

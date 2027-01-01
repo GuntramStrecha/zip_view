@@ -151,8 +151,8 @@ SCENARIO("zip_view iterator += is available only for random-access components",
                                                            std::declval<std::vector<int>&>())
                                      .begin());
   using list_iterator   = decltype(gst::ranges::views::zip(std::declval<std::vector<int>&>(),
-                                                           std::declval<std::list<double>&>())
-                                     .begin());
+                                                         std::declval<std::list<double>&>())
+                                   .begin());
 
   STATIC_REQUIRE(has_plus_equals<vector_iterator>::value);
   STATIC_REQUIRE(!has_plus_equals<list_iterator>::value);

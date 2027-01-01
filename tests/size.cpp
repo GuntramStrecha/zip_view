@@ -18,12 +18,12 @@
 
 SCENARIO("zip_view size() is available only when every component view is sized", "[size]")
 {
-  using vec_t        = std::vector<int>;
-  using arr_t        = std::array<int, 3>;
-  using deq_t        = std::deque<int>;
-  using lst_t        = std::list<int>;
-  using flst_t       = std::forward_list<int>;
-  using c_array_ref  = int (&)[3];
+  using vec_t       = std::vector<int>;
+  using arr_t       = std::array<int, 3>;
+  using deq_t       = std::deque<int>;
+  using lst_t       = std::list<int>;
+  using flst_t      = std::forward_list<int>;
+  using c_array_ref = int(&)[3];
 
   STATIC_REQUIRE(gst::detail::has_size<gst::ranges::zip_view<vec_t&, arr_t&>>::value);
   STATIC_REQUIRE(gst::detail::has_size<gst::ranges::zip_view<vec_t&, vec_t&>>::value);
@@ -38,8 +38,8 @@ SCENARIO("zip_view size() returns the shortest sized component range", "[size]")
 {
   GIVEN("a vector and a shorter list")
   {
-    std::vector<int>  values = {1, 2, 3, 4};
-    std::list<char>   chars  = {'a', 'b'};
+    std::vector<int> values = {1, 2, 3, 4};
+    std::list<char>  chars  = {'a', 'b'};
 
     auto zipped = gst::ranges::views::zip(values, chars);
 
