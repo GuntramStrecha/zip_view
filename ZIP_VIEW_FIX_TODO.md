@@ -1734,9 +1734,9 @@ are the actual component reference types, e.g. `int&`, `std::string&`,
 
 ## Task 19: Input-range support
 
-- [ ] Priority: P0
-- [ ] Area: `include/zip_view.hpp`, `tests/input.cpp` (new)
-- [ ] Preconditions: Task 6 (sentinel design), Task 18 only if shared
+- [x] Priority: P0
+- [x] Area: `include/zip_view.hpp`, `tests/input.cpp` (new)
+- [x] Preconditions: Task 6 (sentinel design), Task 18 only if shared
   reference type matters (it does — share it).
 
 ### Description
@@ -1783,6 +1783,45 @@ sentinel iterator design, this is feasible.
 
 - `[input]` filter passes.
 - `[VBASE]`.
+
+### Completion
+
+- Validation: cmake configure picked up `tests/input.cpp`; Debug build of
+  `ZipViewTests`, `ZipViewExamples`, and `ZipViewCxx11Smoke` clean; ctest passes
+  2/2; focused `[input]` passes 18 assertions in 1 test case; `[algorithms]`
+  passes 204 assertions in 47 test cases; `[iterator_category]` passes 11
+  assertions in 4 test cases; full suite passes 849 assertions in 132 test
+  cases; C++11 smoke and examples exit 0; strict C++11 clang++/g++ compile
+  `tests/cxx11_smoke.cpp` clean; strict Clang 23.1.8 `-Weverything` passes
+  `tests/input.cpp` with baseline lifetime-safety suppressions and without
+  `-Wno-unsafe-buffer-usage`; `git clang-format --diff --staged` and
+  `git diff --cached --check` are clean. Steps 1-3 were verified against
+  existing behavior: category falls back to `std::input_iterator_tag`, input
+  zips take the sentinel path and call `end()` once without pre-traversal, and
+  multipass operations stay SFINAE-gated. Step 4 is a documentation comment on
+  `basic_iterator::equals`; production code has no semantic change. The new
+  `tests/input.cpp` covers lvalue and owning input-only zips, exactly-once
+  visits with a pre-traversal counter, category, and disabled subscript and
+  decrement.
+- Gates: laudse advisory `Minimal. Ship.` after one simplification round
+  (unified fixture constructors, removed duplicate sentinel end check and
+  direct-iterator self-test GIVEN, marked unused fixture members); cpp-reviewer
+  `APPROVED` (non-blocking comment-precision nit); clean-code-reviewer
+  `APPROVED` (Low notes only); qa-engineer `APPROVED` (non-blocking notes only).
+- Accepted notes (non-blocking): comment wording at `include/zip_view.hpp`
+  attaches the single-pass restriction to input-only zips on the sentinel path
+  although forward non-common ranges share the path; both zipped components in
+  the input test have length 3, so stop-at-shortest on input zips is not
+  exercised locally; only subscript and decrement are statically probed among
+  the disabled multipass operations; the owning input range test does not count
+  visits (lvalue case does); `has_subscript` duplicate in `tests/input.cpp` is
+  per-translation-unit convention; the C++23 `iterator_concept` versus backport
+  `iterator_category` mapping is intentional; `[VBASE]` is process shorthand,
+  not a Catch2 tag; MSVC and GitLab CI are unavailable locally, header change
+  is comment-only.
+- Advisory: laudse confirmed the remaining tests are the Task 19 minimum, the
+  owning range-for covers a distinct path, and the header comment documents
+  Step 4; no findings.
 
 ---
 

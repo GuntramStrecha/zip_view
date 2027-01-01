@@ -775,7 +775,10 @@ private:
       // Two non-end iterators compare equal iff their cur_ tuples are equal.
       // A non-end iterator and an end iterator compare equal iff ANY component
       // of cur_ equals the corresponding stored end_ entry ("stop at shortest").
-      // Two end iterators compare equal.
+      // Two end iterators compare equal. For input-only zips (sentinel path),
+      // this comparison between two non-end iterators is only valid when they
+      // refer to the same physical position, matching the single-pass
+      // input-iterator contract.
       if (state_.is_end_ && other.state_.is_end_) { return true; }
       if (state_.is_end_ != other.state_.is_end_)
       {
