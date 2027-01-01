@@ -46,7 +46,6 @@ jobs:
       uses: aminya/setup-cpp@v1
       with:
         compiler: ${{ matrix.compiler }}
-        vcvarsall: ${{ contains(matrix.os, 'windows' )}}
 
         cmake: true
         ninja: true
@@ -61,7 +60,7 @@ jobs:
 
     - name: Configure CMake
       run: |
-        cmake -S . -B ./build -G "${{matrix.generator}}" -DCMAKE_BUILD_TYPE:STRING=${{matrix.build_type}} -D${{ env.PROJECT_NAME }}_PACKAGING_MAINTAINER_MODE:BOOL=${{matrix.packaging_maintainer_mode}} -D${{ env.PROJECT_NAME }}_ENABLE_COVERAGE:BOOL=${{ matrix.build_type == 'Debug' }}
+        cmake -S . -B ./build -G "${{ matrix.generator }}" -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DZIP_VIEW_BUILD_TESTS=ON -DZIP_VIEW_BUILD_EXAMPLES=OFF -DZIP_VIEW_BUILD_BENCHMARKS=OFF
 
     - name: Initialize CodeQL
       uses: github/codeql-action/init@v3
@@ -70,7 +69,7 @@ jobs:
 
     - name: Build
       run: |
-        cmake --build ./build --config ${{matrix.build_type}}
+        cmake --build ./build --config ${{ matrix.build_type }} --target ZipViewTests
 
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@v3

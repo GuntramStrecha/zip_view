@@ -2472,9 +2472,9 @@ google-benchmark) and can break their builds.
 
 ## Task 28: Fix CodeQL workflow
 
-- [ ] Priority: P2
-- [ ] Area: `.github/workflows/codeql-analysis.yml`
-- [ ] Preconditions: Task 24
+- [x] Priority: P2
+- [x] Area: `.github/workflows/codeql-analysis.yml`
+- [x] Preconditions: Task 24
 
 ### Description
 
@@ -2502,6 +2502,49 @@ The workflow references undefined `matrix.os` and
 
 - Workflow syntax check.
 - CI run on PR.
+
+### Completion
+
+- `.github/workflows/codeql-analysis.yml`: removed
+  `vcvarsall: ${{ contains(matrix.os, 'windows' )}}` (undefined
+  `matrix.os`), replaced the `${{ env.PROJECT_NAME }}`-based configure
+  flags with the real options (`-DZIP_VIEW_BUILD_TESTS=ON
+  -DZIP_VIEW_BUILD_EXAMPLES=OFF -DZIP_VIEW_BUILD_BENCHMARKS=OFF`), and
+  restricted the build step to `--target ZipViewTests`. The dropped
+  `..._PACKAGING_MAINTAINER_MODE` and `..._ENABLE_COVERAGE` flags were
+  never defined by this project, so they were inert even after fixing
+  the variable name.
+- Validation: `ruby -ryaml` parses the workflow; jobs `["analyze"]`;
+  all 9 `${{ }}` references resolve against the matrix keys and
+  `./.github/actions/setup_cache` still receives its 4 required
+  inputs. No `matrix.os`, `PROJECT_NAME`, or `vcvarsall` remains.
+  A local configure with the workflow's exact options under
+  `-G "Ninja Multi-Config"` succeeded with TESTS=ON, EXAMPLES=OFF,
+  BENCHMARKS=OFF; `--target ZipViewTests` built and passed 871
+  assertions in 133 cases. The scratch build contains no `benchmarks/`
+  or `examples/` subdirectories, so the pre-existing
+  `benchmarks/nest.cpp:337` failure cannot be reached. The same
+  configure/build/test was reproduced with GCC 15 as well as the
+  default AppleClang.
+- Gates: laudse `Minimal. Ship.`; C++ gate skipped (only a workflow
+  YAML changed, no C++ source or header); clean-code `APPROVED`; QA
+  `APPROVED`.
+- Accepted notes: `matrix.packaging_maintainer_mode` is now a dead
+  matrix axis feeding only the `setup_cache` cache key; it was kept
+  because that local action declares it `required: true`, and removing
+  it is recorded as a follow-up touching both files. `-DCMAKE_BUILD_TYPE`
+  is inert under `Ninja Multi-Config` (kept per the plan). The Build
+  step omits `--parallel` and does not build `ZipViewCxx11Smoke`
+  (matches plan step 3; CodeQL analysis will not see the C++11
+  compile path). Configure runs before CodeQL init and `init@v3` has
+  no explicit `build-mode`; both pre-existing and the plan froze step
+  order. `benchmarks/nest.cpp:337` is pre-existing and unreachable now.
+- Advisory: laudse confirmed nothing in the diff is removable within
+  the area; the packaging-maintainer-mode input is a future cleanup
+  across the workflow and `.github/actions/setup_cache/action.yml`.
+- Environment limit: GitHub Actions and CodeQL cannot run locally, so
+  the "CI run on PR" validation item is only verifiable on a real PR;
+  `actionlint` and `yamllint` are not installed locally.
 
 ---
 
