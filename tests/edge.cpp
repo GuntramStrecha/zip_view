@@ -11,6 +11,7 @@
 
 #include <array>
 #include <deque>
+#include <forward_list>
 #include <iterator>
 #include <list>
 #include <ranges>
@@ -37,6 +38,14 @@ struct has_const_subscript : std::false_type
 template <typename T>
 struct has_const_subscript<T, std::void_t<decltype(std::declval<T const&>()[0])>> : std::true_type
 {};
+
+template <typename T, typename = void>
+struct has_back : std::false_type
+{};
+
+template <typename T>
+struct has_back<T, std::void_t<decltype(std::declval<T&>().back())>> : std::true_type
+{};
 } // namespace
 
 SCENARIO("zip_view operator[] is available only for random-access components", "[edge][subscript]")
@@ -52,6 +61,52 @@ SCENARIO("zip_view operator[] is available only for random-access components", "
     STATIC_REQUIRE(has_const_subscript<ra_zip>::value);
     STATIC_REQUIRE(!has_subscript<non_ra_zip>::value);
     STATIC_REQUIRE(!has_const_subscript<non_ra_zip>::value);
+  }
+}
+
+SCENARIO("zip_view back() is available only on the cheap path", "[edge][back]")
+{
+  GIVEN("all-random-access and non-random-access zips")
+  {
+    using vector_list_zip = decltype(gst::ranges::views::zip(std::declval<std::vector<int>&>(),
+                                                             std::declval<std::list<double>&>()));
+    using vector_forward_list_zip = decltype(gst::ranges::views::zip(
+      std::declval<std::vector<int>&>(), std::declval<std::forward_list<int>&>()));
+    using vector_vector_zip = decltype(gst::ranges::views::zip(std::declval<std::vector<int>&>(),
+                                                               std::declval<std::vector<int>&>()));
+
+    STATIC_REQUIRE(!has_back<vector_list_zip>::value);
+    STATIC_REQUIRE(!has_back<vector_forward_list_zip>::value);
+    STATIC_REQUIRE(has_back<vector_vector_zip>::value);
+  }
+
+  GIVEN("all-random-access common zips with unequal lengths")
+  {
+    std::vector<int>   vec{1, 2, 3};
+    std::deque<int>    deq{4, 5};
+    std::array<int, 2> arr{6, 7};
+
+    auto vec_deque = gst::ranges::views::zip(vec, deq);
+    auto vec_array = gst::ranges::views::zip(vec, arr);
+
+    THEN("back() returns the lockstep-last elements")
+    {
+      REQUIRE(std::get<0>(vec_deque.back()) == 2);
+      REQUIRE(std::get<1>(vec_deque.back()) == 5);
+      REQUIRE(std::get<0>(vec_array.back()) == 2);
+      REQUIRE(std::get<1>(vec_array.back()) == 7);
+    }
+
+    THEN("const back() returns the lockstep-last elements")
+    {
+      auto const& const_vec_deque = vec_deque;
+      auto const& const_vec_array = vec_array;
+
+      REQUIRE(std::get<0>(const_vec_deque.back()) == 2);
+      REQUIRE(std::get<1>(const_vec_deque.back()) == 5);
+      REQUIRE(std::get<0>(const_vec_array.back()) == 2);
+      REQUIRE(std::get<1>(const_vec_array.back()) == 7);
+    }
   }
 }
 

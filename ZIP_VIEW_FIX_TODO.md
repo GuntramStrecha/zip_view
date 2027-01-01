@@ -1267,9 +1267,9 @@ and has begin/end. Do NOT rely on `subscripts(0, ...)`.
 
 ## Task 14: Constrain `back()` to cheap-path (all random-access common) zips
 
-- [ ] Priority: P0
-- [ ] Area: `include/zip_view.hpp`, `tests/edge.cpp`
-- [ ] Preconditions: Task 6, Task 11
+- [x] Priority: P0
+- [x] Area: `include/zip_view.hpp`, `tests/edge.cpp`
+- [x] Preconditions: Task 6, Task 11
 
 ### Description
 
@@ -1308,6 +1308,41 @@ Restricting `back()` to the cheap path is D6.
 - Negative: `back()` does not exist for zips containing `std::list` or
   `std::forward_list`.
 - `[VBASE]`.
+
+### Completion
+
+- Validation: Debug configure/build of `ZipViewTests`, `ZipViewExamples`, and
+  `ZipViewCxx11Smoke` clean; `ctest` 2/2 passed; C++11 smoke exited 0; focused
+  `[back]` 21 assertions in 3 test cases and `[edge]` 94 assertions in 10 test
+  cases; full suite 780 assertions in 127 test cases; changed lines
+  clang-format clean and `git diff --check` clean; strict Clang 23
+  `-Weverything` on `tests/edge.cpp` clean with project and local
+  lifetime-safety suppressions; QA out-of-tree C++11/C++23 probe confirmed
+  mutable and const `back()` presence for random-access common zips and absence
+  for list/forward_list; no remaining non-RA/non-common runtime `back()` tests.
+- Gates: laudse advisory `Minimal. Ship.`; cpp-reviewer `APPROVED`
+  (non-blocking nits: `has_back` only probes mutable overload; duplication
+  accepted); clean-code-reviewer `APPROVED` (non-blocking Medium/Low notes:
+  `has_back` probes only mutable overload; const `forward_list`/asymmetric
+  negative unprobed in-tree though QA verified const negative out-of-tree;
+  negative fixture mixes `list<double>` and `forward_list<int>` element types;
+  repeated `REQUIRE` blocks could use a helper; duplication with
+  `tests/iter.cpp` accepted); qa-engineer `APPROVED` (non-blocking notes:
+  unrelated `.codegraph/.gitignore` must not be staged; const-negative
+  hardening optional; duplicated helper acceptable; Homebrew Clang 23 baseline
+  warnings require suppressions).
+- Accepted notes (non-blocking): Optional in-tree const-negative coverage for
+  `forward_list`/asymmetric range; optional trait helper/`has_const_back`;
+  fixture element type consistency and repeated assertion helper are cosmetic;
+  detection-trait duplication between `tests/edge.cpp` and `tests/iter.cpp`
+  accepted; strict Clang 23 evidence requires existing lifetime-safety
+  suppressions for pre-existing warning baseline; do not commit unrelated
+  `.codegraph/.gitignore`.
+- Advisory: laudse reported net -0 lines; test-only change; header already
+  satisfied Steps 1-2 from Task 6 (`back()` SFINAE on
+  `mutable_cheap_tag`/`const_cheap_tag` and `end(); --it; return *it;`);
+  `vector+forward_list` negative detection is the only new coverage; no
+  non-RA/non-common runtime `back()` tests existed to remove.
 
 ---
 
