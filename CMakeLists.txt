@@ -26,10 +26,21 @@ endif()
 # Include directories
 include_directories(${CMAKE_SOURCE_DIR}/include)
 
+# Build options
+option(ZIP_VIEW_BUILD_TESTS "Build zip_view tests" ON)
+option(ZIP_VIEW_BUILD_EXAMPLES "Build zip_view examples" ON)
+option(ZIP_VIEW_BUILD_BENCHMARKS "Build zip_view benchmarks" OFF)
+
 # Add subdirectories
-add_subdirectory(tests)
-add_subdirectory(examples)
-add_subdirectory(benchmarks)
+if(ZIP_VIEW_BUILD_TESTS)
+  add_subdirectory(tests)
+endif()
+if(ZIP_VIEW_BUILD_EXAMPLES)
+  add_subdirectory(examples)
+endif()
+if(ZIP_VIEW_BUILD_BENCHMARKS)
+  add_subdirectory(benchmarks)
+endif()
 
 # Add clang-format target
 if(CLANG_FORMAT_EXE)

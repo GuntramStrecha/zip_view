@@ -2142,10 +2142,10 @@ is supported.
 
 ## Task 24: Clean up CMake options for tests, examples, and benchmarks
 
-- [ ] Priority: P2
-- [ ] Area: `CMakeLists.txt`, `tests/CMakeLists.txt`,
+- [x] Priority: P2
+- [x] Area: `CMakeLists.txt`, `tests/CMakeLists.txt`,
   `examples/CMakeLists.txt`, `benchmarks/CMakeLists.txt`
-- [ ] Preconditions: none
+- [x] Preconditions: none
 
 ### Description
 
@@ -2171,6 +2171,42 @@ Google Benchmark, even for test-only builds. This slows CI.
 
 - Default configure does not fetch google-benchmark.
 - `-DZIP_VIEW_BUILD_BENCHMARKS=ON` builds the benchmark target.
+
+### Completion
+
+- Validation: fresh Debug default configure succeeds, fetches Catch2, does
+  not fetch Google Benchmark, and exposes no `ZipViewBenchmark` target; the
+  default build of `ZipViewTests`, `ZipViewExamples`, and
+  `ZipViewCxx11Smoke` succeeds; `ctest` passes 2/2; the C++11 examples exit 0.
+  A fresh Release configure with `-DZIP_VIEW_BUILD_BENCHMARKS=ON` fetches
+  Google Benchmark v1.9.1 and no Catch2; building `ZipViewBenchmark` compiles
+  all other benchmark translation units and then fails at the pre-existing
+  `benchmarks/nest.cpp:337` nested-zip `operator[]` error, which is
+  byte-identical to HEAD, documented in the Task 16 notes, and unrelated to
+  this change. `git diff --cached --check` is clean and formatting is
+  unchanged.
+- Gates: laudse advisory `Minimal. Ship.`; C++ gate skipped because no C++
+  source or header changed (only `CMakeLists.txt`, `README.md`, and
+  `.github/workflows/benchmark.yml`); clean-code-reviewer `APPROVED`
+  (non-blocking Medium/Low notes); qa-engineer `APPROVED` with no blocking
+  findings.
+- Accepted notes (non-blocking): the pre-existing `benchmarks/nest.cpp:337`
+  compile failure prevents the benchmark target from fully building and is
+  left for its own task; the benchmark workflow could also pass
+  `-DZIP_VIEW_BUILD_TESTS=OFF -DZIP_VIEW_BUILD_EXAMPLES=OFF` to avoid
+  fetching Catch2 (step 4 only required the benchmarks flag); the README
+  options section repeats default markers and its local benchmark recipe
+  omits `-DCMAKE_BUILD_TYPE=Release`; an optional comment could note that
+  `ZIP_VIEW_BUILD_TESTS` is the project switch rather than `BUILD_TESTING`;
+  `CODE_COVERAGE=ON` with `ZIP_VIEW_BUILD_TESTS=OFF` defines no coverage
+  targets (combination not exercised by CI); CodeQL no longer builds
+  benchmarks (informational); MSVC and GitLab CI were not run locally;
+  `[VBASE]` is shorthand for the configure/build/ctest/examples/smoke
+  verification rather than a Catch2 tag.
+- Advisory: laudse found no over-engineering and nothing to delete; C++ gate
+  skipped as no C++ files changed; clean-code and QA found the option guards,
+  defaults, README updates, and workflow flag minimal and correct for the
+  task.
 
 ---
 

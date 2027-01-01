@@ -70,6 +70,7 @@ jobs:
         cmake -B ${{ github.workspace }}/${{ matrix.build_dir }}
         -DCMAKE_CXX_COMPILER=${{ matrix.cxx_compiler }}
         -DCMAKE_BUILD_TYPE=Release
+        -DZIP_VIEW_BUILD_BENCHMARKS=ON
         ${{ matrix.cmake_flags }}
         -S ${{ github.workspace }}
 

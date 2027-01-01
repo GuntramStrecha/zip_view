@@ -138,6 +138,10 @@ cd build
 cmake ..
 make
 ```
+By default tests and examples are built, and benchmarks are disabled. Configure options:
+- `-DZIP_VIEW_BUILD_TESTS=ON` (default: `ON`) builds the test targets and fetches Catch2.
+- `-DZIP_VIEW_BUILD_EXAMPLES=ON` (default: `ON`) builds the C++11 examples.
+- `-DZIP_VIEW_BUILD_BENCHMARKS=ON` (default: `OFF`) builds the benchmark target and fetches Google Benchmark.
 
 ## Iterator Category
 
@@ -159,6 +163,7 @@ View the [benchmark history dashboard](https://guntramstrecha.github.io/zip_view
 
 ### Running Benchmarks Locally
 ```bash
-cd build
-./benchmarks/ZipViewBenchmark
+cmake -B build -DZIP_VIEW_BUILD_BENCHMARKS=ON
+cmake --build build --target ZipViewBenchmark
+./build/benchmarks/ZipViewBenchmark
 ```
