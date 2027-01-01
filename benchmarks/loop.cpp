@@ -11,7 +11,7 @@ static void BM_StdZipIterate(benchmark::State& state)
 
   for (auto _ : state)
   {
-    int sum = 0;
+    long long sum = 0;
     for (auto t : zip_ref) { sum += std::get<0>(t); }
     benchmark::DoNotOptimize(sum);
   }
@@ -25,7 +25,7 @@ static void BM_GstZipIterate(benchmark::State& state)
 
   for (auto _ : state)
   {
-    int sum = 0;
+    long long sum = 0;
     for (auto t : zip_sut) { sum += std::get<0>(t); }
     benchmark::DoNotOptimize(sum);
   }
@@ -42,7 +42,7 @@ static void BM_StdZipIterate4Ranges(benchmark::State& state)
 
   for (auto _ : state)
   {
-    int sum = 0;
+    long long sum = 0;
     for (auto t : zip_ref)
     {
       sum += static_cast<int>(std::get<0>(t)) + static_cast<int>(std::get<1>(t)) +
@@ -63,7 +63,7 @@ static void BM_GstZipIterate4Ranges(benchmark::State& state)
 
   for (auto _ : state)
   {
-    int sum = 0;
+    long long sum = 0;
     for (auto t : zip_sut)
     {
       sum += static_cast<int>(std::get<0>(t)) + static_cast<int>(std::get<1>(t)) +

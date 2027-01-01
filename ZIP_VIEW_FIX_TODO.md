@@ -2740,9 +2740,9 @@ repetitions on every PR. Expensive and flaky as a correctness gate.
 
 ## Task 31: Fix signed overflow risks in benchmarks
 
-- [ ] Priority: P2
-- [ ] Area: `benchmarks/*.cpp`
-- [ ] Preconditions: none
+- [x] Priority: P2
+- [x] Area: `benchmarks/*.cpp`
+- [x] Preconditions: none
 
 ### Description
 
@@ -2764,6 +2764,52 @@ UB and invalidates benchmark results.
 - Release build succeeds.
 - Smoke benchmark run produces sensible numbers (no negative sums for
   positive inputs).
+
+### Completion
+
+- Implementation: widened every `int` accumulator in `benchmarks/` to
+  `long long` (13 sites: `loop.cpp` 14/28/45/66, `temp.cpp` 17/31,
+  `nest.cpp` 49/201/240/288/334) and changed the `std::accumulate` init
+  in `nest.cpp` from `0` to `0LL` so the accumulator type is deduced as
+  `long long` rather than `int`. `DoNotOptimize` sites were already
+  referencing the widened variables and were left untouched. The
+  `static_cast<int>` casts in the 4-range benchmarks stay `int`: the
+  operands come from zero-initialized `std::vector`s and cannot overflow.
+  `long long` (not `std::int64_t`) needs no `<cstdint>` include, per the
+  plan's step 2 and Laudse's simplification; the repo uses no
+  `<cstdint>`. No header, test, example, or build file changed.
+- Validation: clang-format 18.1.8 (`--dry-run --Werror --style=file`)
+  over all 21 tracked `*.cpp`/`*.hpp`: 0 failures. Release benchmark
+  configure rc=0; `--target ZipViewBenchmark` rc=2 with exactly one
+  error and 0 warnings — the pre-existing `benchmarks/nest.cpp:337:18`
+  nested-zip `operator[]` failure (see accepted notes). Standalone `-O2`
+  build and smoke run of `loop.cpp` + `temp.cpp` with Google Benchmark
+  v1.9.1 ran all six benchmarks with sensible positive timings. QA
+  additionally proved the defect and the fix: UBSan
+  (`-fsanitize=undefined -fno-sanitize-recover=all`) reported signed
+  overflow at `temp.cpp:20` and in `nest.cpp` at the pre-change types and
+  none after; a numeric oracle showed the old sums wrapped
+  (`1783293664` in `temp`, `-1604578624` in `nest`) where the new sums
+  are correct (`499999500000`, `79999800000`). `-Wconversion`/
+  `-Wsign-conversion` clean before and after.
+- Gates: Laudse round 1 `Simplify: std::int64_t -> long long` (applied),
+  round 2 `Minimal. Ship.`; C++ gate `APPROVED` (no blocker/major/minor);
+  Clean Code `APPROVED`; QA `APPROVED`.
+- Accepted notes: `benchmarks/nest.cpp:337` remains a pre-existing
+  compile failure that reproduces identically at HEAD, so the plan's
+  "Release build succeeds" validation cannot be met locally or in the
+  Benchmarks workflow until the nested-zip `operator[]` constraint gets
+  its own task; 64-bit accumulation on the 32-bit matrix rows may shift
+  timings and the `gh-pages` benchmark history was built on
+  UB-invalid numbers, so a first-run re-baseline is expected once the
+  build is green; Clean Code Medium note (duplicated type at
+  `nest.cpp:87-89` / optional why-comment on `0LL`) and Low notes
+  (`res` vs `sum` naming, asymmetric-looking `static_cast<int>`) left
+  as-is; GitHub Actions, GitLab CI, MSVC, and the `x86_32`/`arm32`/
+  `arm64` matrix rows were not executed locally.
+- Advisory: Laudse endorsed the diff as the bare widening — 13
+  accumulators plus the one `accumulate` init, no new includes, nothing
+  speculative; net -0 lines possible.
 
 ---
 

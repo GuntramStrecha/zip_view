@@ -46,7 +46,7 @@ static void BM_NestedZipIterate2x2_impl(benchmark::State& state)
 
   for (auto _ : state)
   {
-    int sum = 0;
+    long long sum = 0;
     for (auto t : nested)
     {
       auto t0  = std::get<0>(t);
@@ -84,16 +84,16 @@ static void BM_NestedZipAccumulate_impl(benchmark::State& state)
 
   for (auto _ : state)
   {
-    int res = std::accumulate(nested.begin(),
-                              nested.end(),
-                              0,
-                              [](auto acc, auto t)
-                              {
-                                auto t0 = std::get<0>(t);
-                                auto t1 = std::get<1>(t);
-                                return acc + std::get<0>(t0) + std::get<1>(t0) + std::get<0>(t1) +
-                                       std::get<1>(t1);
-                              });
+    long long res = std::accumulate(nested.begin(),
+                                    nested.end(),
+                                    0LL,
+                                    [](auto acc, auto t)
+                                    {
+                                      auto t0 = std::get<0>(t);
+                                      auto t1 = std::get<1>(t);
+                                      return acc + std::get<0>(t0) + std::get<1>(t0) +
+                                             std::get<0>(t1) + std::get<1>(t1);
+                                    });
     benchmark::DoNotOptimize(res);
   }
 }
@@ -198,7 +198,7 @@ static void BM_NestedZipForEach_impl(benchmark::State& state)
 
   for (auto _ : state)
   {
-    int sum = 0;
+    long long sum = 0;
     std::for_each(nested.begin(),
                   nested.end(),
                   [&sum](auto t)
@@ -237,7 +237,7 @@ static void BM_NestedZipIterate2x2x2_impl(benchmark::State& state)
 
   for (auto _ : state)
   {
-    int sum = 0;
+    long long sum = 0;
     for (auto t : nested)
     {
       auto t0  = std::get<0>(t);
@@ -285,7 +285,7 @@ static void BM_DeepNestedZipIterate_impl(benchmark::State& state)
 
   for (auto _ : state)
   {
-    int sum = 0;
+    long long sum = 0;
     for (auto t : deep_nested)
     {
       auto n0   = std::get<0>(t);
@@ -331,7 +331,7 @@ static void BM_NestedZipSubscriptAccess_impl(benchmark::State& state)
 
   for (auto _ : state)
   {
-    int sum = 0;
+    long long sum = 0;
     for (std::ptrdiff_t i = 0; i < static_cast<std::ptrdiff_t>(nested.size()); ++i)
     {
       auto t   = nested[i];
