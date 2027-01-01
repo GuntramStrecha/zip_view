@@ -71,18 +71,27 @@ jobs:
         -DCMAKE_CXX_COMPILER=${{ matrix.cxx_compiler }}
         -DCMAKE_BUILD_TYPE=Release
         -DZIP_VIEW_BUILD_BENCHMARKS=ON
+        -DZIP_VIEW_BUILD_TESTS=OFF
         ${{ matrix.cmake_flags }}
         -S ${{ github.workspace }}
 
     - name: Build Benchmarks
       run: cmake --build ${{ github.workspace }}/${{ matrix.build_dir }} --config Release --target ZipViewBenchmark
 
-    - name: Run Benchmarks
+    - name: Run Benchmarks (smoke)
+      if: github.event_name == 'pull_request'
+      run: |
+        cd ${{ github.workspace }}/${{ matrix.build_dir }}
+        ${{ matrix.run_prefix }} ./benchmarks/ZipViewBenchmark --benchmark_min_time=0.05s 2>&1
+
+    - name: Run Benchmarks (full)
+      if: github.event_name != 'pull_request'
       run: |
         cd ${{ github.workspace }}/${{ matrix.build_dir }}
         ${{ matrix.run_prefix }} ./benchmarks/ZipViewBenchmark --benchmark_repetitions=5 --benchmark_format=json --benchmark_out=benchmark_results.json 2>&1
 
     - name: Upload Benchmark Results
+      if: github.event_name != 'pull_request'
       uses: actions/upload-artifact@v4
       with:
         name: benchmark-results-${{ matrix.arch }}
@@ -91,7 +100,7 @@ jobs:
 
   merge-results:
     needs: benchmark
-    if: success()
+    if: success() && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4

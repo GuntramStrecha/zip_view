@@ -2654,9 +2654,9 @@ PR. This fails on forks, creates noisy commits, and can trigger loops.
 
 ## Task 30: Reduce benchmark workflow load on PRs
 
-- [ ] Priority: P2
-- [ ] Area: `.github/workflows/benchmark.yml`
-- [ ] Preconditions: Task 24
+- [x] Priority: P2
+- [x] Area: `.github/workflows/benchmark.yml`
+- [x] Preconditions: Task 24
 
 ### Description
 
@@ -2678,6 +2678,63 @@ repetitions on every PR. Expensive and flaky as a correctness gate.
 
 - PR workflow time decreases.
 - Manual dispatch and scheduled runs still execute the full matrix.
+
+### Completion
+
+- Implementation: `.github/workflows/benchmark.yml` now configures with
+  `-DZIP_VIEW_BUILD_BENCHMARKS=ON -DZIP_VIEW_BUILD_TESTS=OFF` (the job
+  only builds `ZipViewBenchmark`, so Catch2 is no longer fetched). The
+  single `Run Benchmarks` step is split into `Run Benchmarks (smoke)`
+  (`if: github.event_name == 'pull_request'`, running only
+  `--benchmark_min_time=0.05s`) and `Run Benchmarks (full)`
+  (`if: github.event_name != 'pull_request'`, unchanged
+  `--benchmark_repetitions=5 --benchmark_format=json
+  --benchmark_out=benchmark_results.json`). `Upload Benchmark Results`
+  gained `if: github.event_name != 'pull_request'`, and `merge-results`
+  changed from `if: success()` to
+  `if: success() && github.event_name != 'pull_request'`. `push-results`
+  is unchanged.
+- Validation: `ruby -ryaml -e 'YAML.load_file(...)'` parses the workflow
+  (jobs `benchmark`, `merge-results`, `push-results`; events `push`,
+  `pull_request`, `workflow_dispatch`). A standalone probe built against
+  Google Benchmark v1.9.1 confirmed `--benchmark_min_time=0.05s` exits 0
+  and emits console output, `--benchmark_repetitions=5` plus JSON output
+  emits 5 iteration rows and 4 aggregate rows, and smoke emits 1
+  iteration row and no aggregates. Simulating
+  `.github/scripts/merge_benchmarks.py` over four arch artifact dirs
+  showed the smoke JSON merges to an empty `[]` with "No benchmark data
+  found" per arch, while the full JSON merges to populated results;
+  that empty path is why PR upload and merge are skipped. A fresh
+  configure with `-DZIP_VIEW_BUILD_BENCHMARKS=ON -DZIP_VIEW_BUILD_TESTS=OFF`
+  produced `ZipViewBenchmark` and `ZipViewExamples` targets and no
+  `ZipViewTests` target. `git diff --cached --check` clean; staged diff
+  is 1 file, 11 insertions(+), 2 deletions(-).
+- Gates: laudse `Minimal. Ship.` (round 2, after applying its round-1
+  simplification to skip upload and merge on PRs and to drop the unused
+  smoke flags and `--benchmark_repetitions=1`); C++ gate skipped because
+  no C++ source or header changed; clean-code `APPROVED`; QA `APPROVED`.
+- Accepted notes: the PR merge path is skipped because
+  `merge_benchmarks.py` only emits rows for `run_type == 'aggregate'`
+  with `aggregate_name == 'mean'`, and a smoke run has no aggregates; no
+  comment was added on the workflow (clean-code Medium note recorded, not
+  applied). `success()` on the `merge-results` `if` is redundant
+  (GitHub applies an implicit success check) but harmless and kept. The
+  two run steps repeat the `cd` and binary invocation; the split is
+  intentional so CI logs name which path ran, matching the parenthetical
+  step names in `examples.yaml`. The workflow has no `schedule:`
+  trigger, so the plan's "scheduled runs still execute the full matrix"
+  clause holds vacuously; the `!= 'pull_request'` guard would cover a
+  future `schedule:` trigger. `benchmarks/nest.cpp:337` remains a
+  pre-existing compile failure that blocks building `ZipViewBenchmark`
+  locally; unrelated to this change. `ZIP_VIEW_BUILD_EXAMPLES` stays ON
+  by default, so examples are configured on the benchmark job but never
+  built. GitHub Actions cannot be executed locally and `actionlint` is
+  not installed, so the YAML was verified by Ruby parse and by tracing
+  each event; no GitLab CI is configured.
+- Advisory: laudse endorsed the two-step design over a single
+  expression-built argument string, the unconditional
+  `-DZIP_VIEW_BUILD_TESTS=OFF`, and confirmed that no downstream job or
+  artifact consumer is left dangling when PRs skip upload and merge.
 
 ---
 
