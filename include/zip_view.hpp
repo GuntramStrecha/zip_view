@@ -312,8 +312,12 @@ public:
 
   auto begin() -> decltype(std::begin(container_)) { return std::begin(container_); }
   auto end() -> decltype(std::end(container_)) { return std::end(container_); }
-  auto begin() const -> decltype(std::begin(container_)) { return std::begin(container_); }
-  auto end() const -> decltype(std::end(container_)) { return std::end(container_); }
+  template <typename U = Container>
+  auto begin() const -> decltype(std::begin(std::declval<U const&>()))
+  { return std::begin(container_); }
+  template <typename U = Container>
+  auto end() const -> decltype(std::end(std::declval<U const&>()))
+  { return std::end(container_); }
 };
 
 template <typename T>
@@ -417,6 +421,10 @@ struct all_random_access_iters
       typename make_index_sequence<std::tuple_size<IterTuple>::value>::type>
 {};
 
+template <>
+struct all_random_access_iters<void> : std::false_type
+{};
+
 template <typename IterTuple, typename Seq>
 struct all_swappable_iters_impl;
 
@@ -439,6 +447,37 @@ struct zip_use_cheap_end
         std::declval<Views&>()))>::iterator_category>::value...>::value &&
         all_true<is_common_range<Views>::value...>::value>
 {};
+
+// Lazy const-iteration helpers: names a const iterator only when the stored
+// view supports const iteration, so mutable-only ranges never instantiate the
+// const begin/end path.
+template <typename View, bool = has_const_begin_end<View>::value>
+struct const_iter_of
+{
+  using type = void;
+};
+
+template <typename View>
+struct const_iter_of<View, true>
+{
+  using type = decltype(std::begin(std::declval<View const&>()));
+};
+
+template <bool Valid, typename... Views>
+struct const_zip_state
+{
+  using iterators  = void;
+  using references = void;
+  using cheap_end  = std::false_type;
+};
+
+template <typename... Views>
+struct const_zip_state<true, Views...>
+{
+  using iterators  = std::tuple<typename const_iter_of<Views>::type...>;
+  using references = zip_iter_reference<iterators>;
+  using cheap_end  = zip_use_cheap_end<typename std::add_const<Views>::type...>;
+};
 
 template <typename IterTuple, bool Cheap>
 struct end_state;
@@ -495,25 +534,26 @@ private:
 
   template <typename T>
   using view_ref = detail::view_t<T>&;
-  template <typename T>
-  using view_const_ref = detail::view_t<T> const&;
 
   template <typename T>
   using iter_t = decltype(std::declval<view_ref<T>>().begin());
-  template <typename T>
-  using const_iter_t = decltype(std::declval<view_const_ref<T>>().begin());
 
-  using iterators_mut   = std::tuple<iter_t<Containers>...>;
-  using iterators_const = std::tuple<const_iter_t<Containers>...>;
+  using iterators_mut = std::tuple<iter_t<Containers>...>;
+
+  static constexpr bool const_iterable =
+    detail::all_true<detail::has_const_begin_end<detail::view_t<Containers>>::value...>::value;
+
+  using const_state = detail::const_zip_state<const_iterable, detail::view_t<Containers>...>;
+
+  using iterators_const  = typename const_state::iterators;
+  using const_references = typename const_state::references;
+  using const_cheap_tag  = typename const_state::cheap_end;
 
   storage_tuple views_;
 
-  using references       = detail::zip_iter_reference<iterators_mut>;
-  using const_references = detail::zip_iter_reference<iterators_const>;
+  using references = detail::zip_iter_reference<iterators_mut>;
 
   using mutable_cheap_tag = detail::zip_use_cheap_end<detail::view_t<Containers>...>;
-  using const_cheap_tag =
-    detail::zip_use_cheap_end<typename std::add_const<detail::view_t<Containers>>::type...>;
 
   // Strategy documentation for basic_iterator:
   // - Cheap path (all component iterators random-access AND all views common):
@@ -801,9 +841,12 @@ private:
     }
   };
 
+  using const_itr = basic_iterator<iterators_const, const_cheap_tag::value>;
+
 public:
-  using iterator       = basic_iterator<iterators_mut, mutable_cheap_tag::value>;
-  using const_iterator = basic_iterator<iterators_const, const_cheap_tag::value>;
+  using iterator = basic_iterator<iterators_mut, mutable_cheap_tag::value>;
+  template <bool B = const_iterable, typename std::enable_if<B, int>::type = 0>
+  using const_iterator = const_itr;
 
 private:
   template <typename Iter>
@@ -827,18 +870,16 @@ private:
                     false);
   }
 
-  template <std::size_t... Is>
-  auto begin_impl(detail::index_sequence<Is...>, std::true_type) const -> const_iterator
-  {
-    return const_iterator(iterators_const(std::get<Is>(views_).begin()...));
-  }
+  template <bool B = const_iterable, typename std::enable_if<B, int>::type = 0, std::size_t... Is>
+  auto begin_impl(detail::index_sequence<Is...>, std::true_type) const -> const_itr
+  { return const_itr(iterators_const(std::get<Is>(views_).begin()...)); }
 
-  template <std::size_t... Is>
-  auto begin_impl(detail::index_sequence<Is...>, std::false_type) const -> const_iterator
+  template <bool B = const_iterable, typename std::enable_if<B, int>::type = 0, std::size_t... Is>
+  auto begin_impl(detail::index_sequence<Is...>, std::false_type) const -> const_itr
   {
-    return const_iterator(iterators_const(std::get<Is>(views_).begin()...),
-                          iterators_const(std::get<Is>(views_).end()...),
-                          false);
+    return const_itr(iterators_const(std::get<Is>(views_).begin()...),
+                     iterators_const(std::get<Is>(views_).end()...),
+                     false);
   }
 
   template <std::size_t... Is>
@@ -849,13 +890,12 @@ private:
     return iterator(iterators_mut(advance_iterator(std::get<Is>(views_).begin(), min_len)...));
   }
 
-  template <std::size_t... Is>
-  auto end_impl(detail::index_sequence<Is...>, std::true_type) const -> const_iterator
+  template <bool B = const_iterable, typename std::enable_if<B, int>::type = 0, std::size_t... Is>
+  auto end_impl(detail::index_sequence<Is...>, std::true_type) const -> const_itr
   {
     std::ptrdiff_t const min_len = std::min(
       {static_cast<std::ptrdiff_t>(std::get<Is>(views_).end() - std::get<Is>(views_).begin())...});
-    return const_iterator(
-      iterators_const(advance_iterator(std::get<Is>(views_).begin(), min_len)...));
+    return const_itr(iterators_const(advance_iterator(std::get<Is>(views_).begin(), min_len)...));
   }
 
   template <std::size_t... Is>
@@ -866,12 +906,12 @@ private:
     return iterator(std::move(cur), std::move(ends), true);
   }
 
-  template <std::size_t... Is>
-  auto end_impl(detail::index_sequence<Is...>, std::false_type) const -> const_iterator
+  template <bool B = const_iterable, typename std::enable_if<B, int>::type = 0, std::size_t... Is>
+  auto end_impl(detail::index_sequence<Is...>, std::false_type) const -> const_itr
   {
     iterators_const ends(std::get<Is>(views_).end()...);
     iterators_const cur = ends;
-    return const_iterator(std::move(cur), std::move(ends), true);
+    return const_itr(std::move(cur), std::move(ends), true);
   }
 
 public:
@@ -905,9 +945,13 @@ public:
     return *(begin() + idx);
   }
 
-  auto begin() const -> const_iterator { return begin_impl(INDICES, const_cheap_tag{}); }
+  template <bool B = const_iterable, typename std::enable_if<B, int>::type = 0>
+  auto begin() const -> const_itr
+  { return begin_impl(INDICES, const_cheap_tag{}); }
   auto begin() -> iterator { return begin_impl(INDICES, mutable_cheap_tag{}); }
-  auto end() const -> const_iterator { return end_impl(INDICES, const_cheap_tag{}); }
+  template <bool B = const_iterable, typename std::enable_if<B, int>::type = 0>
+  auto end() const -> const_itr
+  { return end_impl(INDICES, const_cheap_tag{}); }
   auto end() -> iterator { return end_impl(INDICES, mutable_cheap_tag{}); }
   template <typename V                                                            = storage_tuple,
             typename std::enable_if<detail::all_views_sized<V>::value, int>::type = 0>
@@ -918,7 +962,9 @@ public:
 
   auto empty() const -> bool { return empty_impl(INDICES); }
 
-  auto front() const -> const_references { return *begin(); }
+  template <bool B = const_iterable, typename std::enable_if<B, int>::type = 0>
+  auto front() const -> const_references
+  { return *begin(); }
   auto front() -> references { return *begin(); }
 
   template <bool B = const_cheap_tag::value, typename std::enable_if<B, int>::type = 0>

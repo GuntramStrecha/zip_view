@@ -546,8 +546,8 @@ SCENARIO("Testing default constructed iterators", "[iterator]")
 
     WHEN("Default constructed const_iterator")
     {
-      typename zip_t::const_iterator cit1;
-      typename zip_t::const_iterator cit2;
+      typename zip_t::const_iterator<> cit1;
+      typename zip_t::const_iterator<> cit2;
 
       THEN("They compare equal") { REQUIRE(cit1 == cit2); }
     }
@@ -913,7 +913,7 @@ SCENARIO("zip_view const iteration follows the range's const iterators", "[itera
     WHEN("we inspect mutable and const iterator categories")
     {
       using iterator_type       = decltype(zipped)::iterator;
-      using const_iterator_type = decltype(zipped)::const_iterator;
+      using const_iterator_type = decltype(zipped)::const_iterator<>;
       using mutable_category    = typename std::iterator_traits<iterator_type>::iterator_category;
       using const_category = typename std::iterator_traits<const_iterator_type>::iterator_category;
 

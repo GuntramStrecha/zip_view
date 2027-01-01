@@ -1496,9 +1496,9 @@ C++23 `view_interface` provides it.)
 
 ## Task 17: Lazy const-iterator instantiation
 
-- [ ] Priority: P0
-- [ ] Area: `include/zip_view.hpp`
-- [ ] Preconditions: Task 6
+- [x] Priority: P0
+- [x] Area: `include/zip_view.hpp`
+- [x] Preconditions: Task 6
 
 ### Description
 
@@ -1530,6 +1530,38 @@ mutable-only ranges.
   - Construct `gst::ranges::views::zip(r)` and iterate. Should compile.
 - Existing const-correctness tests pass.
 - `[VBASE]`.
+
+### Completion
+
+- Implementation: `zip_view` now derives a lazy `const_zip_state` from
+  `has_const_begin_end<view_t<Containers>>`, yielding a `void` sentinel for
+  invalid const iteration and guarding `begin()/end()/front() const` plus the
+  const `begin_impl`/`end_impl` helpers; `const_iterator` is a SFINAE'd alias
+  template; `owning_view` const `begin()/end()` became member templates so
+  mutable-only rvalue ranges instantiate; `all_random_access_iters<void>` is
+  explicitly false.
+- Validation: reconfigured CMake to pick up `tests/const.cpp`; build of
+  ZipViewTests, ZipViewExamples, and ZipViewCxx11Smoke clean; ctest 2/2;
+  `[const]` 8 assertions in 1 test case; full suite 795 assertions in 130 test
+  cases; C++11 smoke and examples exit 0; mutable-only lvalue/rvalue probes
+  compile; strict C++11 clang++/g++ and strict Clang 23 `-Weverything` on
+  `tests/const.cpp` clean; `git clang-format --diff --staged` clean and
+  `git diff --cached --check` clean; QA negative probe confirmed
+  `tests/const.cpp` fails against the pre-Task-17 header and passes now.
+- Gates: laudse round 1 `Simplify: X → Y` applied (folded helpers into
+  `const_zip_state`, added class-scope `const_itr`, explicit void specialization
+  for `all_random_access_iters`, reused `gst::detail::has_const_begin_end` in
+  tests), round 2 `Minimal. Ship.`; cpp-reviewer `APPROVED`; clean-code-reviewer
+  `APPROVED`; qa-engineer `APPROVED`.
+- Accepted notes (non-blocking): `empty() const` and `operator bool() const`
+  remain unguarded and hard-error on owning mutable-only ranges (follow-up
+  suggested); `const_iterator` is now an alias template requiring
+  `const_iterator<>` (plan-mandated; tests/iter.cpp updated); optional runtime
+  const-iteration and mixed-rvalue trait test additions; clean-code Low notes on
+  naming/comments and mixed test wording; laudse comment-plural nit; MSVC and
+  GitLab CI not verified locally.
+- Advisory: laudse reported simplification applied and no remaining findings;
+  comment singular/plural nit cosmetic; C++11 header compatibility preserved.
 
 ---
 
